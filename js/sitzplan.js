@@ -10,11 +10,14 @@
 
   // Punkte (Gewichtung) – hier kannst du die Prioritäten anpassen
   SP.W = {
-    tischErste: 10, tischAuch: 4, tischNein: -4,
-    wunsch1: 8, wunsch2: 6, keinWunsch: -6,
-    tabuNeben: -25, tabuNah: -5,
-    ort: 3, reihe: 3,
-    lpVorne: -40, lpGetrenntNeben: -60, lpGetrenntNah: -10
+    // 1. Tischform (Einzel/Partner/Gruppe) zählt am meisten
+    tischErste: 20, tischAuch: 8, tischNein: -15,
+    // 3. Wunschnachbar:innen zählen am wenigsten
+    wunsch1: 7, wunsch2: 5, keinWunsch: -4,
+    // 2. «Lieber nicht» zählt mehr als die Wünsche
+    tabuNeben: -30, tabuNah: -8,
+    ort: 2, reihe: 2,
+    lpVorne: -60, lpGetrenntNeben: -80, lpGetrenntNah: -12
   };
 
   SP.standardRaum = () => ({
