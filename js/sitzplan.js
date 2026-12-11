@@ -1,0 +1,298 @@
+/* ===========================================================
+   Sitzplan-Logik: Tisch-Vorschlag, Raum-Layout, Ausknobeln
+   =========================================================== */
+(function () {
+  const SP = {};
+  SP.TYP_LABEL = { gruppe: "Gruppentisch", partner: "Partnertisch", einzel: "Einzeltisch" };
+  SP.TYP_KURZ = { gruppe: "Gruppe", partner: "Partner", einzel: "Einzel" };
+  SP.ORT_LABEL = { fenster: "Fensterseite", schrank: "Schrankwand", egal: "egal" };
+  SP.REIHE_LABEL = { vorne: "vorne", hinten: "hinten", egal: "egal" };
+
+  // Punkte (Gewichtung) – hier kannst du die Prioritäten anpassen
+  SP.W = {
+    tischErste: 10, tischAuch: 4, tischNein: -4,
+    wunsch1: 8, wunsch2: 6, keinWunsch: -6,
+    tabuNeben: -25, tabuNah: -5,
+    ort: 3, reihe: 3,
+    lpVorne: -40, lpGetrenntNeben: -60, lpGetrenntNah: -10
+  };
+
+  SP.standardRaum = () => ({
+    gruppengroesse: 4, gruppen: 0, partner: 0, einzel: 0,
+    spalten: "auto", anordnung: "einzel-vorne", maxEinzel: "", maxTische: "",
+    regeln: { vorne: [], getrennt: [] }, tische: [], spaltenEff: 3
+  });
+
+  /* ---------- 1. Vorschlag: wie viele Tische von welcher Art ---------- */
+  function matchWert(prefs, cap) {
+    cap = Object.assign({}, cap);
+    let erste = 0, auch = 0, nein = 0;
+    const rest = [];
+    prefs.forEach((p) => {
+      if (!p || !p.erste) return;
+      if (cap[p.erste] > 0) { cap[p.erste]--; erste++; } else rest.push(p);
+    });
+    rest.forEach((p) => {
+      const t = (p.auch || []).find((t) => cap[t] > 0);
+      if (t) { cap[t]--; auch++; } else nein++;
+    });
+    return { erste, auch, nein, wert: SP.W.tischErste * erste + SP.W.tischAuch * auch + SP.W.tischNein * nein };
+  }
+
+  SP.vorschlag = function (namen, wMap, raum) {
+    const N = namen.length;
+    const k = +raum.gruppengroesse || 4;
+    const maxE = raum.maxEinzel === "" || raum.maxEinzel == null ? N : +raum.maxEinzel;
+    const maxT = raum.maxTische === "" || raum.maxTische == null ? Infinity : +raum.maxTische;
+    const prefs = namen.map((n) => (wMap[n] && wMap[n].tisch) || null);
+    const anzahl = { gruppe: 0, partner: 0, einzel: 0 };
+    prefs.forEach((p) => p && p.erste && anzahl[p.erste]++);
+    let best = null;
+    for (let g = 0; g <= Math.ceil(N / k) + 1; g++)
+      for (let p = 0; p <= Math.ceil(N / 2) + 1; p++)
+        for (let e = 0; e <= Math.min(maxE, N); e++) {
+          const plaetze = g * k + 2 * p + e;
+          if (plaetze < N || plaetze > N + Math.max(2, k - 1)) continue;
+          if (g + p + e > maxT) continue;
+          const m = matchWert(prefs, { gruppe: g * k, partner: 2 * p, einzel: e });
+          // leere Plätze und viele Tische (Platzbedarf) leicht bestrafen
+          const wert = m.wert - (plaetze - N) * 2 - (g + p + e) * 0.6;
+          if (!best || wert > best.wert) best = { gruppen: g, partner: p, einzel: e, plaetze, wert, ...m, n: N, anzahl };
+        }
+    return best;
+  };
+
+  SP.plaetze = (raum) => (+raum.gruppen || 0) * (+raum.gruppengroesse || 4) + (+raum.partner || 0) * 2 + (+raum.einzel || 0);
+
+  /* ---------- 2. Layout: Tische im Raum verteilen ---------- */
+  SP.layout = function (raum) {
+    const k = +raum.gruppengroesse || 4;
+    const typen = {
+      gruppe: Array.from({ length: +raum.gruppen || 0 }, () => ({ typ: "gruppe", plaetze: k })),
+      partner: Array.from({ length: +raum.partner || 0 }, () => ({ typ: "partner", plaetze: 2 })),
+      einzel: Array.from({ length: +raum.einzel || 0 }, () => ({ typ: "einzel", plaetze: 1 }))
+    };
+    let liste;
+    if (raum.anordnung === "gruppen-vorne") liste = [...typen.gruppe, ...typen.partner, ...typen.einzel];
+    else if (raum.anordnung === "gemischt") {
+      liste = [];
+      const q = [typen.einzel, typen.partner, typen.gruppe].map((a) => a.slice());
+      while (q.some((a) => a.length)) q.forEach((a) => a.length && liste.push(a.shift()));
+    } else liste = [...typen.einzel, ...typen.partner, ...typen.gruppe];
+
+    const T = liste.length;
+    const cols = raum.spalten === "auto" || !raum.spalten ? (T <= 4 ? 2 : T <= 12 ? 3 : 4) : +raum.spalten;
+    const zaehler = { gruppe: 0, partner: 0, einzel: 0 };
+    liste.forEach((t, i) => {
+      t.id = t.typ[0] + ++zaehler[t.typ];
+      t.col = i % cols;
+      t.row = Math.floor(i / cols);
+    });
+    return { tische: liste, spaltenEff: cols };
+  };
+
+  SP.reihen = (raum) => (raum.tische || []).reduce((m, t) => Math.max(m, t.row + 1), 0);
+
+  /* ---------- 3. Kontext für die Bewertung ---------- */
+  SP.kontext = function (raum, namen, wMap) {
+    const cols = raum.spaltenEff || 3;
+    const rows = Math.max(1, SP.reihen(raum));
+    const drittel = Math.max(1, Math.round(rows / 3));
+    const zoneReihe = (r) => (rows === 1 ? "vorne" : r < drittel ? "vorne" : r >= rows - drittel ? "hinten" : "mitte");
+    const zoneOrt = (c) => (cols === 1 ? "mitte" : c === 0 ? "fenster" : c === cols - 1 ? "schrank" : "mitte");
+
+    const seats = [];
+    (raum.tische || []).forEach((t) => {
+      for (let i = 0; i < t.plaetze; i++)
+        seats.push({ t: t.id, i, typ: t.typ, col: t.col, row: t.row, ort: zoneOrt(t.col), reihe: zoneReihe(t.row) });
+    });
+    const S = seats.length;
+    const neben = [], nah = [];
+    for (let a = 0; a < S; a++) {
+      neben.push(new Uint8Array(S)); nah.push(new Uint8Array(S));
+      for (let b = 0; b < S; b++) {
+        if (a === b) continue;
+        const A = seats[a], B = seats[b];
+        const gleich = A.t === B.t;
+        const dc = Math.abs(A.col - B.col), dr = Math.abs(A.row - B.row);
+        neben[a][b] = (gleich && A.typ !== "einzel") || (A.typ === "einzel" && B.typ === "einzel" && dr === 0 && dc === 1) ? 1 : 0;
+        nah[a][b] = gleich || dc + dr === 1 ? 1 : 0;
+      }
+    }
+    const idx = {};
+    namen.forEach((n, i) => (idx[n] = i));
+    const regeln = raum.regeln || { vorne: [], getrennt: [] };
+    const vorneSet = new Set((regeln.vorne || []).filter((n) => n in idx).map((n) => idx[n]));
+    const getrennt = (regeln.getrennt || []).filter((p) => p[0] in idx && p[1] in idx).map((p) => [idx[p[0]], idx[p[1]]]);
+    const studs = namen.map((n) => {
+      const d = wMap[n] || {};
+      const t = d.tisch || {};
+      return {
+        name: n, hatDaten: !!wMap[n],
+        erste: t.erste || null, auch: new Set(t.auch || []),
+        wunsch: (d.wunsch || []).filter((x) => x && x in idx && x !== n).map((x) => idx[x]),
+        tabu: (d.tabu || []).filter((x) => x && x in idx && x !== n).map((x) => idx[x]),
+        ort: d.ort && d.ort !== "egal" ? d.ort : null,
+        reihe: d.reihe && d.reihe !== "egal" ? d.reihe : null
+      };
+    });
+    return { seats, neben, nah, studs, namen, idx, vorneSet, getrennt, rows, cols };
+  };
+
+  /* ---------- 4. Bewertung ---------- */
+  function score(ctx, seatOf) {
+    const W = SP.W, { seats, neben, nah, studs, vorneSet, getrennt } = ctx;
+    let total = 0;
+    for (let s = 0; s < studs.length; s++) {
+      const st = studs[s], a = seatOf[s], seat = seats[a];
+      if (st.erste) total += seat.typ === st.erste ? W.tischErste : st.auch.has(seat.typ) ? W.tischAuch : W.tischNein;
+      if (st.wunsch.length) {
+        let any = false;
+        for (let j = 0; j < st.wunsch.length; j++)
+          if (neben[a][seatOf[st.wunsch[j]]]) { total += j === 0 ? W.wunsch1 : W.wunsch2; any = true; }
+        if (!any) total += W.keinWunsch;
+      }
+      for (let j = 0; j < st.tabu.length; j++) {
+        const b = seatOf[st.tabu[j]];
+        if (neben[a][b]) total += W.tabuNeben; else if (nah[a][b]) total += W.tabuNah;
+      }
+      if (st.ort && seat.ort === st.ort) total += W.ort;
+      if (st.reihe && seat.reihe === st.reihe) total += W.reihe;
+      if (vorneSet.has(s) && seat.reihe !== "vorne") total += W.lpVorne;
+    }
+    for (const [x, y] of getrennt) {
+      const a = seatOf[x], b = seatOf[y];
+      if (neben[a][b]) total += W.lpGetrenntNeben; else if (nah[a][b]) total += W.lpGetrenntNah;
+    }
+    return total;
+  }
+
+  /* ---------- 5. Ausknobeln (Simulated Annealing) ---------- */
+  // fixiert: { name: seatIndex }
+  SP.optimieren = function (ctx, fixiert, opt) {
+    opt = opt || {};
+    const S = ctx.seats.length, N = ctx.studs.length;
+    if (N > S) throw new Error(`Zu wenig Plätze: ${N} Schüler:innen, aber nur ${S} Plätze.`);
+    const iters = opt.iter || 60000, restarts = opt.restarts || 8;
+    const T0 = 14, T1 = 0.05, alpha = Math.pow(T1 / T0, 1 / iters);
+    const fixSeats = new Set(), fixStuds = new Set();
+    Object.entries(fixiert || {}).forEach(([n, a]) => {
+      if (n in ctx.idx && a < S && !fixSeats.has(a)) { fixSeats.add(a); fixStuds.add(ctx.idx[n]); }
+    });
+    const frei = [];
+    for (let a = 0; a < S; a++) if (!fixSeats.has(a)) frei.push(a);
+    const F = frei.length;
+
+    let best = null, bestScore = -Infinity;
+    for (let r = 0; r < restarts; r++) {
+      const content = new Int16Array(S).fill(-1);
+      const seatOf = new Int16Array(N);
+      Object.entries(fixiert || {}).forEach(([n, a]) => {
+        if (n in ctx.idx && fixSeats.has(a)) { content[a] = ctx.idx[n]; seatOf[ctx.idx[n]] = a; }
+      });
+      const beweglich = [];
+      for (let s = 0; s < N; s++) if (!fixStuds.has(s)) beweglich.push(s);
+      const pos = frei.slice();
+      for (let i = pos.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [pos[i], pos[j]] = [pos[j], pos[i]]; }
+      beweglich.forEach((s, i) => { content[pos[i]] = s; seatOf[s] = pos[i]; });
+
+      let cur = score(ctx, seatOf), T = T0;
+      for (let it = 0; it < iters; it++, T *= alpha) {
+        const a = frei[(Math.random() * F) | 0], b = frei[(Math.random() * F) | 0];
+        if (a === b) continue;
+        const sa = content[a], sb = content[b];
+        if (sa < 0 && sb < 0) continue;
+        content[a] = sb; content[b] = sa;
+        if (sa >= 0) seatOf[sa] = b;
+        if (sb >= 0) seatOf[sb] = a;
+        const ns = score(ctx, seatOf), d = ns - cur;
+        if (d >= 0 || Math.random() < Math.exp(d / T)) cur = ns;
+        else {
+          content[a] = sa; content[b] = sb;
+          if (sa >= 0) seatOf[sa] = a;
+          if (sb >= 0) seatOf[sb] = b;
+        }
+      }
+      if (cur > bestScore) { bestScore = cur; best = Array.from(content); }
+    }
+    return { content: best, score: bestScore };
+  };
+
+  /* ---------- Umwandeln Plan <-> Sitzindex ---------- */
+  SP.contentZuSitze = function (ctx, content) {
+    const sitze = {};
+    ctx.seats.forEach((st, a) => {
+      (sitze[st.t] = sitze[st.t] || [])[st.i] = content[a] >= 0 ? ctx.namen[content[a]] : null;
+    });
+    return sitze;
+  };
+  SP.seatIndex = function (ctx, tid, i) {
+    return ctx.seats.findIndex((s) => s.t === tid && s.i === i);
+  };
+  SP.seatOfAusSitze = function (ctx, sitze) {
+    const seatOf = new Int16Array(ctx.studs.length).fill(-1);
+    ctx.seats.forEach((st, a) => {
+      const n = sitze && sitze[st.t] && sitze[st.t][st.i];
+      if (n != null && n in ctx.idx) seatOf[ctx.idx[n]] = a;
+    });
+    return seatOf;
+  };
+
+  /* ---------- 6. Auswertung (für die Anzeige) ---------- */
+  SP.auswerten = function (ctx, sitze) {
+    const seatOf = SP.seatOfAusSitze(ctx, sitze);
+    const { seats, neben, nah, studs, vorneSet, getrennt } = ctx;
+    const pro = {};
+    const stats = { n: studs.length, mitDaten: 0, tischErste: 0, tischAuch: 0, minEinWunsch: 0, beideWuensche: 0, mitWunsch: 0, tabuKonflikte: 0, lpKonflikte: 0, ohnePlatz: 0 };
+    studs.forEach((st, s) => {
+      const a = seatOf[s];
+      if (a < 0) { stats.ohnePlatz++; pro[st.name] = { ohnePlatz: true }; return; }
+      const seat = seats[a];
+      if (st.hatDaten) stats.mitDaten++;
+      const d = { tisch: null, wuensche: [], tabus: [], ort: null, reihe: null, vorne: null };
+      if (st.erste) {
+        d.tisch = seat.typ === st.erste ? "erste" : st.auch.has(seat.typ) ? "auch" : "nein";
+        if (d.tisch === "erste") stats.tischErste++;
+        if (d.tisch === "auch") stats.tischAuch++;
+      }
+      st.wunsch.forEach((w) => {
+        const b = seatOf[w];
+        d.wuensche.push({ name: ctx.namen[w], ok: b >= 0 && !!neben[a][b] });
+      });
+      st.tabu.forEach((w) => {
+        const b = seatOf[w];
+        const lvl = b < 0 ? 0 : neben[a][b] ? 2 : nah[a][b] ? 1 : 0;
+        d.tabus.push({ name: ctx.namen[w], lvl });
+        if (lvl === 2) stats.tabuKonflikte++;
+      });
+      if (st.ort) d.ort = seat.ort === st.ort;
+      if (st.reihe) d.reihe = seat.reihe === st.reihe;
+      if (vorneSet.has(s)) { d.vorne = seat.reihe === "vorne"; if (!d.vorne) stats.lpKonflikte++; }
+      const wOk = d.wuensche.filter((w) => w.ok).length;
+      if (st.wunsch.length) {
+        stats.mitWunsch++;
+        if (wOk >= 1) stats.minEinWunsch++;
+        if (wOk >= 2 || (wOk >= 1 && st.wunsch.length === 1)) stats.beideWuensche++;
+      }
+      // Stufe 0–3 für die Farbe
+      let lv;
+      if (!st.hatDaten) lv = -1;
+      else if (d.tabus.some((t) => t.lvl === 2) || d.vorne === false) lv = 0;
+      else {
+        const pts = (d.tisch === "erste" ? 2 : d.tisch === "auch" ? 1 : d.tisch === null ? 1 : 0) + Math.min(wOk, 2);
+        lv = pts >= 3 ? 3 : pts === 2 ? 2 : 1;
+      }
+      d.stufe = lv;
+      d.ort_seat = seat.ort; d.reihe_seat = seat.reihe; d.typ_seat = seat.typ;
+      pro[st.name] = d;
+    });
+    getrennt.forEach(([x, y]) => {
+      const a = seatOf[x], b = seatOf[y];
+      if (a >= 0 && b >= 0 && neben[a][b]) stats.lpKonflikte++;
+    });
+    stats.score = score(ctx, Array.from(seatOf).map((v) => (v < 0 ? 0 : v)));
+    return { pro, stats };
+  };
+
+  window.SP = SP;
+})();

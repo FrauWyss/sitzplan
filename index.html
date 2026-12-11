@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sitzplan-Wünsche</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23e2603f'/%3E%3Crect x='11' y='13' width='18' height='14' rx='3' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#e2603f"/><rect x="11" y="14" width="18" height="12" rx="3" fill="#fff"/><circle cx="15" cy="9.5" r="3" fill="#fff"/><circle cx="25" cy="9.5" r="3" fill="#fff"/><circle cx="15" cy="30.5" r="3" fill="#fff"/><circle cx="25" cy="30.5" r="3" fill="#fff"/></svg>
+    <span>Sitzplan-Wünsche</span>
+  </a>
+  <nav><a href="anleitung.html#schueler">So geht's</a></nav>
+</header>
+
+<main class="wrap narrow">
+  <div id="banner" class="banner" hidden></div>
+
+  <!-- Schritt 0: Klassencode -->
+  <section id="start" class="card hero">
+    <h1>Wo kannst du dich am besten konzentrieren?</h1>
+    <p class="muted">Bald gibt es einen neuen Sitzplan. Sag uns, wie und neben wem du gut arbeiten kannst. Die Antworten sieht nur <b class="lp-name">deine Lehrperson</b>.</p>
+    <label for="code">Klassencode</label>
+    <input id="code" class="code-input" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="z. B. B1A-7K">
+    <div class="btnrow"><button id="btnCode" class="btn primary big">Los geht's →</button></div>
+    <p id="codeFehler" class="error-text"></p>
+  </section>
+
+  <!-- Formular -->
+  <form id="formular" hidden novalidate>
+    <div class="progress" aria-hidden="true"><span id="progress"></span></div>
+
+    <section class="card step" data-step="name">
+      <div class="step-head"><div class="step-num">1</div><div>
+        <h2>Wer bist du?</h2><p>Klasse <b id="klassenName"></b></p></div></div>
+      <select id="name" required><option value="">Namen wählen …</option></select>
+    </section>
+
+    <section class="card step" data-step="tisch">
+      <div class="step-head"><div class="step-num">2</div><div>
+        <h2>Welche Tischform passt zu dir?</h2><p>Tippe auf deine erste Wahl.</p></div></div>
+      <div class="tiles" id="tischTiles">
+        <label class="tile"><input type="radio" name="tisch" value="gruppe"><span class="tile-body">
+          <svg viewBox="0 0 80 64" fill="none" stroke="currentColor" stroke-width="3"><rect x="22" y="16" width="36" height="32" rx="4"/><circle cx="31" cy="7" r="5"/><circle cx="49" cy="7" r="5"/><circle cx="31" cy="57" r="5"/><circle cx="49" cy="57" r="5"/></svg>
+          <span><span class="tile-title">Gruppentisch</span><br><span class="tile-sub">Ich arbeite gern mit mehreren zusammen.</span></span></span></label>
+        <label class="tile"><input type="radio" name="tisch" value="partner"><span class="tile-body">
+          <svg viewBox="0 0 80 64" fill="none" stroke="currentColor" stroke-width="3"><rect x="16" y="22" width="48" height="22" rx="4"/><circle cx="29" cy="53" r="5"/><circle cx="51" cy="53" r="5"/></svg>
+          <span><span class="tile-title">Partnertisch</span><br><span class="tile-sub">Zu zweit kann ich gut arbeiten.</span></span></span></label>
+        <label class="tile"><input type="radio" name="tisch" value="einzel"><span class="tile-body">
+          <svg viewBox="0 0 80 64" fill="none" stroke="currentColor" stroke-width="3"><rect x="27" y="22" width="26" height="22" rx="4"/><circle cx="40" cy="53" r="5"/></svg>
+          <span><span class="tile-title">Einzeltisch</span><br><span class="tile-sub">Allein kann ich mich am besten konzentrieren.</span></span></span></label>
+      </div>
+      <p class="sub-q">Das ginge auch:</p>
+      <div class="chips" id="auchChips">
+        <label class="chip"><input type="checkbox" name="auch" value="gruppe"><span>Gruppentisch</span></label>
+        <label class="chip"><input type="checkbox" name="auch" value="partner"><span>Partnertisch</span></label>
+        <label class="chip"><input type="checkbox" name="auch" value="einzel"><span>Einzeltisch</span></label>
+      </div>
+    </section>
+
+    <section class="card step" data-step="wunsch">
+      <div class="step-head"><div class="step-num">3</div><div>
+        <h2>Neben wem kannst du dich gut konzentrieren?</h2><p>Wähle zwei Personen.</p></div></div>
+      <div class="pair">
+        <div><label for="w1">1. Wunsch</label><select id="w1" class="personen"></select></div>
+        <div><label for="w2">2. Wunsch</label><select id="w2" class="personen"></select></div>
+      </div>
+      <div class="hint">💡 Überleg dir gut: Mit wem kannst du wirklich <b>arbeiten</b>? Das sind nicht immer die besten Freund:innen.</div>
+    </section>
+
+    <section class="card step" data-step="tabu">
+      <div class="step-head"><div class="step-num">4</div><div>
+        <h2>Neben wem lieber nicht?</h2><p>Neben wem kannst du dich nicht gut konzentrieren? (freiwillig)</p></div></div>
+      <div class="pair">
+        <div><label for="t1">Lieber nicht neben</label><select id="t1" class="personen"></select></div>
+        <div><label for="t2">Lieber nicht neben</label><select id="t2" class="personen"></select></div>
+      </div>
+      <div class="lock-note"><span style="font-size:1.4rem">🔒</span><span>Das sieht nur <b class="lp-name">deine Lehrperson</b>. Niemand aus der Klasse erfährt davon.</span></div>
+    </section>
+
+    <section class="card step" data-step="platz">
+      <div class="step-head"><div class="step-num">5</div><div>
+        <h2>Wo im Zimmer?</h2><p>Wo sitzt du am liebsten?</p></div></div>
+      <div class="mini-room">
+        <label class="tile"><input type="radio" name="ort" value="fenster"><span class="tile-body">
+          <svg viewBox="0 0 80 64" fill="none" stroke="currentColor" stroke-width="3"><rect x="6" y="8" width="16" height="48" rx="2"/><line x1="14" y1="8" x2="14" y2="56"/><line x1="6" y1="32" x2="22" y2="32"/><circle cx="48" cy="32" r="7" fill="currentColor"/></svg>
+          <span><span class="tile-title">Fensterseite</span></span></span></label>
+        <label class="tile"><input type="radio" name="ort" value="egal"><span class="tile-body">
+          <svg viewBox="0 0 80 64" fill="none" stroke="currentColor" stroke-width="3"><path d="M28 22c0-7 5-12 12-12s12 5 12 11c0 9-12 9-12 18"/><circle cx="40" cy="52" r="3" fill="currentColor"/></svg>
+          <span><span class="tile-title">Egal</span></span></span></label>
+        <label class="tile"><input type="radio" name="ort" value="schrank"><span class="tile-body">
+          <svg viewBox="0 0 80 64" fill="none" stroke="currentColor" stroke-width="3"><rect x="58" y="6" width="16" height="52" rx="2"/><line x1="58" y1="24" x2="74" y2="24"/><line x1="58" y1="41" x2="74" y2="41"/><circle cx="32" cy="32" r="7" fill="currentColor"/></svg>
+          <span><span class="tile-title">Schrankwand</span></span></span></label>
+      </div>
+      <p class="sub-q">Und eher …</p>
+      <div class="chips" id="reiheChips">
+        <label class="chip"><input type="radio" name="reihe" value="vorne"><span>vorne (nah an der Wandtafel)</span></label>
+        <label class="chip"><input type="radio" name="reihe" value="egal"><span>egal</span></label>
+        <label class="chip"><input type="radio" name="reihe" value="hinten"><span>hinten</span></label>
+      </div>
+    </section>
+
+    <section class="card step" data-step="weiteres">
+      <div class="step-head"><div class="step-num">6</div><div>
+        <h2>Weiteres</h2><p>Gibt es noch etwas, das <span class="lp-name">deine Lehrperson</span> wissen sollte? (freiwillig)</p></div></div>
+      <textarea id="bemerkung" maxlength="500" placeholder="z. B. Ich sehe von hinten schlecht an die Wandtafel. Oder: Ich brauche Platz für meine Sachen."></textarea>
+    </section>
+
+    <div class="submit-wrap">
+      <p id="formFehler" class="error-text"></p>
+      <button id="btnSenden" type="submit" class="btn primary big">Wünsche abschicken ✓</button>
+    </div>
+  </form>
+
+  <!-- Danke -->
+  <section id="danke" class="card danke" hidden>
+    <div class="big-emoji">🎉</div>
+    <h1>Danke, <span id="dankeName"></span>!</h1>
+    <p class="muted">Deine Wünsche sind angekommen. Nicht alle Wünsche können immer erfüllt werden, aber wir geben uns Mühe.</p>
+    <dl class="summary" id="zusammenfassung"></dl>
+    <p class="small muted">Du hast dich vertan? Kein Problem: Formular einfach nochmals ausfüllen. Die neuste Antwort zählt.</p>
+    <div class="btnrow" style="justify-content:center"><button id="btnNochmal" class="btn ghost">Nochmals bearbeiten</button></div>
+  </section>
+</main>
+
+<script src="js/config.js"></script>
+<script>
+  // Supabase-Bibliothek nur laden, wenn sie gebraucht wird
+  if (window.SP_CONFIG && SP_CONFIG.SUPABASE_URL) document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>');
+</script>
+<script src="js/db.js"></script>
+<script src="js/schueler.js"></script>
+</body>
+</html>
