@@ -10,17 +10,20 @@
 
   // Punkte (Gewichtung) – hier kannst du die Prioritäten anpassen
   SP.W = {
-    tischErste: 10, tischAuch: 4, tischNein: -4,
-    wunsch1: 8, wunsch2: 6, keinWunsch: -6,
-    tabuNeben: -25, tabuNah: -5,
-    ort: 3, reihe: 3,
-    lpVorne: -40, lpGetrenntNeben: -60, lpGetrenntNah: -10
+    // 1. Tischform (Einzel/Partner/Gruppe) zählt am meisten
+    tischErste: 20, tischAuch: 8, tischNein: -15,
+    // 3. Wunschnachbar:innen zählen am wenigsten
+    wunsch1: 7, wunsch2: 5, keinWunsch: -4,
+    // 2. «Lieber nicht» zählt mehr als die Wünsche
+    tabuNeben: -30, tabuNah: -8,
+    ort: 2, reihe: 2,
+    lpVorne: -60, lpGetrenntNeben: -80, lpGetrenntNah: -12
   };
 
   SP.standardRaum = () => ({
     gruppengroesse: 4, gruppen: 0, partner: 0, einzel: 0,
-    spalten: "auto", anordnung: "einzel-vorne", maxEinzel: "", maxTische: "",
-    regeln: { vorne: [], getrennt: [] }, tische: [], spaltenEff: 3
+    anordnung: "einzel-vorne", maxEinzel: "", maxTische: "",
+    regeln: { vorne: [], getrennt: [] }, tische: [], zimmer: null
   });
 
   /* ---------- 1. Vorschlag: wie viele Tische von welcher Art ---------- */
@@ -64,7 +67,103 @@
 
   SP.plaetze = (raum) => (+raum.gruppen || 0) * (+raum.gruppengroesse || 4) + (+raum.partner || 0) * 2 + (+raum.einzel || 0);
 
-  /* ---------- 2. Layout: Tische im Raum verteilen ---------- */
+  /* ---------- 2. Zimmer: Wände, Boden, Tischplätze ---------- */
+  SP.WAND = {
+    wand: "Wand", wandtafel: "Wandtafel", fenster: "Fenster", fensterInnen: "Fenster ins Haus",
+    tuer: "Tür", tuerGruppe: "Tür Gruppenraum", schrank: "Schrank"
+  };
+  SP.BODEN = { pult: "Lehrerpult", sperr: "kein Sitzplatz" };
+  SP.SEITEN = ["oben", "unten", "links", "rechts"];
+
+  SP.standardZimmer = function (cols, rows) {
+    cols = Math.max(2, cols || 4); rows = Math.max(2, rows || 4);
+    return {
+      spalten: cols, reihen: rows,
+      waende: {
+        oben: Array.from({ length: cols }, (_, i) => (cols <= 2 || (i > 0 && i < cols - 1) ? "wandtafel" : "wand")),
+        unten: Array.from({ length: cols }, (_, i) => (i === cols - 1 ? "tuer" : "wand")),
+        links: Array(rows).fill("fenster"),
+        rechts: Array(rows).fill("schrank")
+      },
+      boden: { [(cols - 1) + ":0"]: "pult" }
+    };
+  };
+
+  // Wo ist vorne? Dort, wo die Wandtafel hängt.
+  SP.front = (z) => SP.SEITEN.find((w) => (z.waende[w] || []).includes("wandtafel")) || "oben";
+  const tiefe = (z, c, r, w) => (w === "oben" ? r : w === "unten" ? z.reihen - 1 - r : w === "links" ? c : z.spalten - 1 - c);
+  const quer = (c, r, w) => (w === "oben" || w === "unten" ? c : r);
+  const extent = (z, w) => (w === "oben" || w === "unten" ? z.reihen : z.spalten);
+
+  SP.freieZellen = function (z, tische) {
+    const besetzt = new Set((tische || []).filter((t) => t.col != null).map((t) => t.col + ":" + t.row));
+    const out = [], f = SP.front(z);
+    for (let r = 0; r < z.reihen; r++)
+      for (let c = 0; c < z.spalten; c++) {
+        const k = c + ":" + r;
+        if (!z.boden[k] && !besetzt.has(k)) out.push({ c, r });
+      }
+    out.sort((a, b) => tiefe(z, a.c, a.r, f) - tiefe(z, b.c, b.r, f) || quer(a.c, a.r, f) - quer(b.c, b.r, f));
+    return out;
+  };
+
+  function verschiebe(z, tische, dc, dr) {
+    const nb = {};
+    Object.entries(z.boden).forEach(([k, v]) => { const [c, r] = k.split(":").map(Number); nb[(c + dc) + ":" + (r + dr)] = v; });
+    z.boden = nb;
+    (tische || []).forEach((t) => { if (t.col != null) { t.col += dc; t.row += dr; } });
+  }
+
+  // Zimmer vergrössern/verkleinern. seite: "unten"|"oben"|"links"|"rechts", d: +1 / -1
+  SP.zimmerAendern = function (z, tische, seite, d) {
+    const W = z.waende;
+    const horiz = seite === "oben" || seite === "unten"; // Reihe dazu/weg
+    if (d > 0) {
+      if (horiz) {
+        z.reihen++;
+        if (seite === "unten") { W.links.push(W.links[W.links.length - 1]); W.rechts.push(W.rechts[W.rechts.length - 1]); }
+        else { W.links.unshift(W.links[0]); W.rechts.unshift(W.rechts[0]); verschiebe(z, tische, 0, 1); }
+      } else {
+        z.spalten++;
+        if (seite === "rechts") { W.oben.push(W.oben[W.oben.length - 1] === "wandtafel" ? "wand" : W.oben[W.oben.length - 1]); W.unten.push("wand"); }
+        else { W.oben.unshift(W.oben[0] === "wandtafel" ? "wand" : W.oben[0]); W.unten.unshift("wand"); verschiebe(z, tische, 1, 0); }
+      }
+      return true;
+    }
+    if (horiz ? z.reihen <= 2 : z.spalten <= 2) return false;
+    const weg = (c, r) => (seite === "unten" ? r === z.reihen - 1 : seite === "oben" ? r === 0 : seite === "rechts" ? c === z.spalten - 1 : c === 0);
+    Object.keys(z.boden).forEach((k) => { const [c, r] = k.split(":").map(Number); if (weg(c, r)) delete z.boden[k]; });
+    (tische || []).forEach((t) => { if (t.col != null && weg(t.col, t.row)) { t.col = null; t.row = null; } });
+    if (horiz) {
+      z.reihen--;
+      if (seite === "unten") { W.links.pop(); W.rechts.pop(); } else { W.links.shift(); W.rechts.shift(); verschiebe(z, tische, 0, -1); }
+    } else {
+      z.spalten--;
+      if (seite === "rechts") { W.oben.pop(); W.unten.pop(); } else { W.oben.shift(); W.unten.shift(); verschiebe(z, tische, -1, 0); }
+    }
+    return true;
+  };
+
+  // Jeder Tisch bekommt ein gültiges Feld; falls zu wenig Platz: Zimmer nach hinten vergrössern
+  SP.platziere = function (raum) {
+    const z = raum.zimmer, tische = raum.tische || [];
+    const seen = new Set();
+    tische.forEach((t) => {
+      const k = t.col + ":" + t.row;
+      const ok = t.col != null && t.col >= 0 && t.row >= 0 && t.col < z.spalten && t.row < z.reihen && !z.boden[k] && !seen.has(k);
+      if (ok) seen.add(k); else { t.col = null; t.row = null; }
+    });
+    let gewachsen = 0;
+    const hinten = { oben: "unten", unten: "oben", links: "rechts", rechts: "links" }[SP.front(z)];
+    for (const t of tische) {
+      if (t.col != null) continue;
+      let frei = SP.freieZellen(z, tische);
+      while (!frei.length) { SP.zimmerAendern(z, tische, hinten, 1); gewachsen++; frei = SP.freieZellen(z, tische); }
+      t.col = frei[0].c; t.row = frei[0].r;
+    }
+    return gewachsen;
+  };
+
   SP.layout = function (raum) {
     const k = +raum.gruppengroesse || 4;
     const typen = {
@@ -79,32 +178,45 @@
       const q = [typen.einzel, typen.partner, typen.gruppe].map((a) => a.slice());
       while (q.some((a) => a.length)) q.forEach((a) => a.length && liste.push(a.shift()));
     } else liste = [...typen.einzel, ...typen.partner, ...typen.gruppe];
-
-    const T = liste.length;
-    const cols = raum.spalten === "auto" || !raum.spalten ? (T <= 4 ? 2 : T <= 12 ? 3 : 4) : +raum.spalten;
     const zaehler = { gruppe: 0, partner: 0, einzel: 0 };
-    liste.forEach((t, i) => {
-      t.id = t.typ[0] + ++zaehler[t.typ];
-      t.col = i % cols;
-      t.row = Math.floor(i / cols);
-    });
-    return { tische: liste, spaltenEff: cols };
+    liste.forEach((t) => { t.id = t.typ[0] + ++zaehler[t.typ]; t.col = null; t.row = null; });
+    raum.tische = liste;
+    return SP.platziere(raum);
   };
-
-  SP.reihen = (raum) => (raum.tische || []).reduce((m, t) => Math.max(m, t.row + 1), 0);
 
   /* ---------- 3. Kontext für die Bewertung ---------- */
   SP.kontext = function (raum, namen, wMap) {
-    const cols = raum.spaltenEff || 3;
-    const rows = Math.max(1, SP.reihen(raum));
-    const drittel = Math.max(1, Math.round(rows / 3));
-    const zoneReihe = (r) => (rows === 1 ? "vorne" : r < drittel ? "vorne" : r >= rows - drittel ? "hinten" : "mitte");
-    const zoneOrt = (c) => (cols === 1 ? "mitte" : c === 0 ? "fenster" : c === cols - 1 ? "schrank" : "mitte");
+    const z = raum.zimmer, f = SP.front(z);
+    const n = extent(z, f), drittel = Math.max(1, Math.round(n / 3));
+    const zoneReihe = (c, r) => {
+      const d = tiefe(z, c, r, f);
+      return n === 1 ? "vorne" : d < drittel ? "vorne" : d >= n - drittel ? "hinten" : "mitte";
+    };
+    // Abstand eines Feldes zu einer Wandart (Fenster/Schrank)
+    const abstand = (c, r, typ) => {
+      let m = Infinity;
+      SP.SEITEN.forEach((w) => (z.waende[w] || []).forEach((v, i) => {
+        if (v !== typ) return;
+        const d = w === "oben" ? r + 0.5 * Math.abs(c - i) : w === "unten" ? z.reihen - 1 - r + 0.5 * Math.abs(c - i)
+          : w === "links" ? c + 0.5 * Math.abs(r - i) : z.spalten - 1 - c + 0.5 * Math.abs(r - i);
+        m = Math.min(m, d);
+      }));
+      return m;
+    };
+    const lim = Math.max(1, Math.round(Math.max(z.spalten, z.reihen) / 3));
+    const zoneOrt = (c, r) => {
+      const dF = abstand(c, r, "fenster"), dS = abstand(c, r, "schrank");
+      if (dF < dS && dF < lim) return "fenster";
+      if (dS < dF && dS < lim) return "schrank";
+      return "mitte";
+    };
+    const seite = f === "oben" || f === "unten" ? "row" : "col"; // Einzeltische «nebeneinander» = gleiche Reihe
 
     const seats = [];
     (raum.tische || []).forEach((t) => {
+      if (t.col == null) return;
       for (let i = 0; i < t.plaetze; i++)
-        seats.push({ t: t.id, i, typ: t.typ, col: t.col, row: t.row, ort: zoneOrt(t.col), reihe: zoneReihe(t.row) });
+        seats.push({ t: t.id, i, typ: t.typ, col: t.col, row: t.row, ort: zoneOrt(t.col, t.row), reihe: zoneReihe(t.col, t.row) });
     });
     const S = seats.length;
     const neben = [], nah = [];
@@ -115,7 +227,8 @@
         const A = seats[a], B = seats[b];
         const gleich = A.t === B.t;
         const dc = Math.abs(A.col - B.col), dr = Math.abs(A.row - B.row);
-        neben[a][b] = (gleich && A.typ !== "einzel") || (A.typ === "einzel" && B.typ === "einzel" && dr === 0 && dc === 1) ? 1 : 0;
+        const nebeneinander = seite === "row" ? dr === 0 && dc === 1 : dc === 0 && dr === 1;
+        neben[a][b] = (gleich && A.typ !== "einzel") || (A.typ === "einzel" && B.typ === "einzel" && nebeneinander) ? 1 : 0;
         nah[a][b] = gleich || dc + dr === 1 ? 1 : 0;
       }
     }
@@ -136,7 +249,7 @@
         reihe: d.reihe && d.reihe !== "egal" ? d.reihe : null
       };
     });
-    return { seats, neben, nah, studs, namen, idx, vorneSet, getrennt, rows, cols };
+    return { seats, neben, nah, studs, namen, idx, vorneSet, getrennt };
   };
 
   /* ---------- 4. Bewertung ---------- */

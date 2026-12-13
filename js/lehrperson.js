@@ -61,6 +61,13 @@
     k = JSON.parse(JSON.stringify(x));
     k.raum = Object.assign(SP.standardRaum(), k.raum || {});
     k.raum.regeln = Object.assign({ vorne: [], getrennt: [] }, k.raum.regeln || {});
+    if (!k.raum.zimmer) {
+      const t = k.raum.tische || [];
+      const cols = Math.max(3, k.raum.spaltenEff || 3);
+      const rows = Math.max(4, t.reduce((m, x) => Math.max(m, (x.row || 0) + 1), 0) + 1);
+      k.raum.zimmer = SP.standardZimmer(cols, rows);
+      if (t.length) SP.platziere(k.raum);
+    }
     localStorage.setItem("sp_lp_klasse", id);
     sel = null; moveSel = null; moveMode = false;
     await ladeWuensche();
@@ -83,7 +90,7 @@
     const name = prompt("Name der neuen Klasse (z. B. B1a):");
     if (!name) return;
     try {
-      const neu = await DB.klasseSpeichern({ name: name.trim(), code: neuerCode(name), schueler: [], offen: true, raum: SP.standardRaum(), plan: null });
+      const neu = await DB.klasseSpeichern({ name: name.trim(), code: neuerCode(name), schueler: [], offen: true, raum: Object.assign(SP.standardRaum(), { zimmer: SP.standardZimmer(4, 4) }), plan: null });
       await ladeKlassen(neu.id);
       zeigeTab("klasse");
       $("#kListe").focus();
@@ -123,6 +130,7 @@
   function renderTab() {
     if (!k) return;
     if (tab === "wuensche") renderWuensche();
+    if (tab === "zimmer") renderZimmer();
     if (tab === "tische") renderTische();
     if (tab === "plan") renderPlan();
   }
@@ -281,7 +289,7 @@
     const r = k.raum;
     $("#oGG").value = String(r.gruppengroesse);
     $("#oMaxE").value = r.maxEinzel; $("#oMaxT").value = r.maxTische;
-    $("#oSpalten").value = String(r.spalten); $("#oAnordnung").value = r.anordnung;
+    $("#oAnordnung").value = r.anordnung;
     $("#lblGG").textContent = r.gruppengroesse;
     $("#vGruppen").textContent = r.gruppen; $("#vPartner").textContent = r.partner; $("#vEinzel").textContent = r.einzel;
 
@@ -314,9 +322,10 @@
     neuesLayout();
   }
   function neuesLayout() {
-    const l = SP.layout(k.raum);
-    k.raum.tische = l.tische; k.raum.spaltenEff = l.spaltenEff;
-    if (k.plan) { k.plan = null; toast("Tische geändert: Sitzplan neu ausknobeln"); }
+    const gewachsen = SP.layout(k.raum);
+    if (gewachsen) toast("Zimmer um " + gewachsen + " Reihe(n) vergrössert, damit alle Tische Platz haben");
+    else if (k.plan) toast("Tische geändert: Sitzplan neu ausknobeln");
+    k.plan = null;
     speichereStill(); renderTische();
   }
   $$(".stepper button").forEach((b) => b.addEventListener("click", () => {
@@ -327,82 +336,155 @@
   $("#oGG").addEventListener("change", (e) => { k.raum.gruppengroesse = +e.target.value; neuesLayout(); });
   $("#oMaxE").addEventListener("change", (e) => { k.raum.maxEinzel = e.target.value; speichereStill(); renderTische(); });
   $("#oMaxT").addEventListener("change", (e) => { k.raum.maxTische = e.target.value; speichereStill(); renderTische(); });
-  $("#oSpalten").addEventListener("change", (e) => { k.raum.spalten = e.target.value; neuesLayout(); });
   $("#oAnordnung").addEventListener("change", (e) => { k.raum.anordnung = e.target.value; neuesLayout(); });
   $("#btnWeiterPlan").addEventListener("click", () => zeigeTab("plan"));
 
   /* ---------------- Raum zeichnen ---------------- */
+  // o: { vorschau, edit, auswertung }
   function renderRaum(el, o) {
     o = o || {};
-    const r = k.raum;
-    const cols = r.spaltenEff || 3;
-    const rows = Math.max(1, SP.reihen(r) + (moveMode && !o.vorschau ? 1 : 0));
-    const plan = o.vorschau ? null : k.plan;
+    const r = k.raum, z = r.zimmer;
+    const cols = z.spalten, rows = z.reihen;
+    const plan = o.vorschau || o.edit ? null : k.plan;
     const ausw = o.auswertung;
     const fix = new Set((plan && plan.fixiert) || []);
     const byPos = {};
-    (r.tische || []).forEach((t) => (byPos[t.col + ":" + t.row] = t));
+    (r.tische || []).forEach((t) => { if (t.col != null) byPos[t.col + ":" + t.row] = t; });
+    const pos = (c, rr) => `grid-column:${c};grid-row:${rr}`;
+    let h = "";
 
-    let boden = "";
-    for (let row = 0; row < rows; row++)
-      for (let col = 0; col < cols; col++) {
-        const t = byPos[col + ":" + row];
-        if (!t) { boden += `<div class="slot leer" data-slot="${col}:${row}"></div>`; continue; }
+    // Ecken
+    [[1, 1], [cols + 2, 1], [1, rows + 2], [cols + 2, rows + 2]].forEach(([c, rr]) => (h += `<div class="ecke" style="${pos(c, rr)}"></div>`));
+    // Wände
+    SP.SEITEN.forEach((seite) => {
+      const arr = z.waende[seite];
+      arr.forEach((typ, i) => {
+        const start = i === 0 || arr[i - 1] !== typ, ende = i === arr.length - 1 || arr[i + 1] !== typ;
+        const label = typ !== "wand" && start ? SP.WAND[typ] : "";
+        const p = seite === "oben" ? pos(i + 2, 1) : seite === "unten" ? pos(i + 2, rows + 2) : seite === "links" ? pos(1, i + 2) : pos(cols + 2, i + 2);
+        h += `<div class="wseg ${seite} w-${typ}${start ? " s" : ""}${ende ? " e" : ""}" data-wand="${seite}:${i}" style="${p}" title="${esc(SP.WAND[typ])}"><span>${esc(label)}</span></div>`;
+      });
+    });
+    // Boden
+    for (let rr = 0; rr < rows; rr++)
+      for (let c = 0; c < cols; c++) {
+        const key = c + ":" + rr, b = z.boden[key], t = byPos[key];
+        const p = pos(c + 2, rr + 2);
+        if (b === "pult") { h += `<div class="zelle pult" data-zelle="${key}" style="${p}"><span>Lehrerpult</span></div>`; continue; }
+        if (b === "sperr") { h += `<div class="zelle sperr" data-zelle="${key}" style="${p}"><span>${o.edit ? "kein Sitzplatz" : ""}</span></div>`; continue; }
+        if (!t) { h += `<div class="zelle leer" data-zelle="${key}" style="${p}"></div>`; continue; }
         const scol = t.typ === "einzel" ? 1 : Math.ceil(t.plaetze / 2);
         let sitze = "";
         for (let i = 0; i < t.plaetze; i++) {
           const name = plan && plan.sitze && plan.sitze[t.id] ? plan.sitze[t.id][i] : null;
-          const key = t.id + ":" + i;
-          let cls = "sitz" + (name ? "" : " frei") + (fix.has(key) ? " fix" : "") + (sel && sel.t === t.id && sel.i === i ? " sel" : "");
-          let marks = "", title = "";
+          const skey = t.id + ":" + i;
+          let cls = "sitz" + (name ? "" : " frei") + (fix.has(skey) ? " fix" : "") + (sel && sel.t === t.id && sel.i === i ? " sel" : "");
+          let marks = "";
           if (name && ausw && ausw.pro[name]) {
             const d = ausw.pro[name];
             if (d.stufe >= 0) cls += " lv" + d.stufe;
             const ok = d.wuensche.filter((w) => w.ok).length;
             if (ok) marks += `<i>♥${ok}</i>`;
             if (d.tabus.some((x) => x.lvl === 2)) marks += "<i>⚠</i>";
-            if (d.vorne === false) marks += "<i>📍✗</i>";
+            if (d.vorne === false) marks += "<i>vorne ✗</i>";
             if (sel && plan.sitze[sel.t]) {
-              const selName = plan.sitze[sel.t][sel.i];
-              const sd = selName && ausw.pro[selName];
+              const sd = ausw.pro[plan.sitze[sel.t][sel.i]];
               if (sd && sd.wuensche && sd.wuensche.some((w) => w.name === name)) cls += " hl";
               if (sd && sd.tabus && !geheim() && sd.tabus.some((x) => x.name === name)) cls += " hl-bad";
             }
-            title = d.stufe < 0 ? "keine Antwort" : "";
           }
-          sitze += `<button class="${cls}" data-t="${t.id}" data-i="${i}" title="${esc(title)}">${name ? esc(name) : o.vorschau ? "" : "frei"}${marks ? `<span class="marks">${marks}</span>` : ""}</button>`;
+          sitze += `<button class="${cls}" data-t="${t.id}" data-i="${i}">${name ? esc(name) : o.vorschau || o.edit ? "" : "frei"}${marks ? `<span class="marks">${marks}</span>` : ""}</button>`;
         }
-        boden += `<div class="slot"><div class="tisch ${t.typ} ${moveSel === t.id ? "selected" : ""}" data-tisch="${t.id}">
-          <div class="tisch-kopf"><span>${T[t.typ]}</span><span class="move-btn">✥</span></div>
+        h += `<div class="zelle" data-zelle="${key}" style="${p}"><div class="tisch ${t.typ} ${moveSel === t.id ? "selected" : ""}" data-tisch="${t.id}">
+          <div class="tisch-kopf"><span>${T[t.typ]}</span></div>
           <div class="sitze" style="grid-template-columns:repeat(${scol},1fr)">${sitze}</div></div></div>`;
       }
 
-    el.innerHTML = `<div class="raum ${moveMode && !o.vorschau ? "move-mode" : ""}">
-      <div class="wandtafel">WANDTAFEL <span class="lp-pult">Pult LP</span></div>
-      <div class="wand fenster">FENSTER</div>
-      <div class="raum-boden" style="grid-template-columns:repeat(${cols},1fr)">${boden}</div>
-      <div class="wand schrank">SCHRANKWAND</div>
-      <div class="raum-fuss"><span class="tuer">Tür</span></div></div>`;
+    el.innerHTML = `<div class="raum ${moveMode && !o.vorschau && !o.edit ? "move-mode" : ""} ${o.edit ? "edit-mode" : ""}"
+      style="grid-template-columns:28px repeat(${cols},minmax(0,1fr)) 28px;grid-template-rows:28px repeat(${rows},minmax(84px,auto)) 28px">${h}</div>`;
 
     if (o.vorschau) return;
-    // Interaktion
+    if (o.edit) {
+      $$(".wseg", el).forEach((d) => d.addEventListener("click", () => zimmerKlickWand(d.dataset.wand)));
+      $$(".zelle", el).forEach((d) => d.addEventListener("click", () => zimmerKlickBoden(d.dataset.zelle)));
+      return;
+    }
     $$(".sitz", el).forEach((b) => b.addEventListener("click", (e) => {
       if (moveMode) return;
       e.stopPropagation();
       klickSitz(b.dataset.t, +b.dataset.i);
     }));
     if (moveMode) {
-      $$(".tisch", el).forEach((d) => d.addEventListener("click", () => klickTisch(d.dataset.tisch)));
-      $$(".slot.leer", el).forEach((d) => d.addEventListener("click", () => klickSlot(d.dataset.slot)));
+      $$(".tisch", el).forEach((d) => d.addEventListener("click", (e) => { e.stopPropagation(); klickTisch(d.dataset.tisch); }));
+      $$(".zelle.leer", el).forEach((d) => d.addEventListener("click", () => klickSlot(d.dataset.zelle)));
     }
   }
 
-  /* ---------------- TAB 4: Sitzplan ---------------- */
+  /* ---------------- TAB 3: Zimmer ---------------- */
+  let wz = "fenster";
+  const WAND_WZ = Object.keys(SP.WAND), BODEN_WZ = ["pult", "sperr", "leer"];
+  $$(".wz").forEach((b) => b.addEventListener("click", () => { wz = b.dataset.wz; renderWerkzeug(); }));
+  function renderWerkzeug() { $$(".wz").forEach((b) => b.classList.toggle("aktiv", b.dataset.wz === wz)); }
+
+  function renderZimmer() {
+    const z = k.raum.zimmer;
+    $("#zBreite").textContent = z.spalten;
+    $("#zTiefe").textContent = z.reihen;
+    renderWerkzeug();
+    const andere = klassen.filter((x) => x.id !== k.id && x.raum && x.raum.zimmer);
+    $("#zimmerKopieren").innerHTML = `<option value="">Zimmer übernehmen von …</option>` +
+      andere.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("");
+    $("#zimmerKopieren").hidden = !andere.length;
+    renderRaum($("#zimmerEditor"), { edit: true });
+  }
+  function zimmerGeaendert(msg) {
+    const tischeVorher = JSON.stringify((k.raum.tische || []).map((t) => [t.col, t.row]));
+    SP.platziere(k.raum);
+    const umgestellt = tischeVorher !== JSON.stringify((k.raum.tische || []).map((t) => [t.col, t.row]));
+    speichereStill(); renderZimmer();
+    if (umgestellt) toast("Ein Tisch wurde auf ein freies Feld umgestellt");
+    else if (msg) toast(msg);
+  }
+  function zimmerKlickWand(ref) {
+    if (!WAND_WZ.includes(wz)) return toast("Dieses Werkzeug ist für den Boden. Klicke auf ein Feld im Zimmer.");
+    const [seite, i] = ref.split(":");
+    k.raum.zimmer.waende[seite][+i] = wz;
+    zimmerGeaendert();
+  }
+  function zimmerKlickBoden(key) {
+    if (!BODEN_WZ.includes(wz)) return toast("Dieses Werkzeug ist für die Wände. Klicke auf den Rand des Zimmers.");
+    const z = k.raum.zimmer;
+    if (wz === "leer") delete z.boden[key];
+    else {
+      if (wz === "pult") Object.keys(z.boden).forEach((kk) => { if (z.boden[kk] === "pult") delete z.boden[kk]; });
+      z.boden[key] = wz;
+    }
+    zimmerGeaendert();
+  }
+  $$("[data-gr]").forEach((b) => b.addEventListener("click", () => {
+    const ok = SP.zimmerAendern(k.raum.zimmer, k.raum.tische, b.dataset.gr, +b.dataset.d);
+    if (!ok) return toast("Kleiner geht nicht");
+    zimmerGeaendert();
+  }));
+  $("#zReset").addEventListener("click", () => {
+    if (!confirm("Zimmer auf den Standard zurücksetzen? Wände, Pult und Sperrflächen gehen verloren.")) return;
+    k.raum.zimmer = SP.standardZimmer(k.raum.zimmer.spalten, k.raum.zimmer.reihen);
+    zimmerGeaendert("Zurückgesetzt");
+  });
+  $("#zimmerKopieren").addEventListener("change", (e) => {
+    const x = klassen.find((x) => x.id === e.target.value);
+    if (!x) return;
+    k.raum.zimmer = JSON.parse(JSON.stringify(x.raum.zimmer));
+    zimmerGeaendert("Zimmer von " + x.name + " übernommen");
+  });
+  $("#btnWeiterTische").addEventListener("click", () => zeigeTab("tische"));
+
+  /* ---------------- TAB 5: Sitzplan ---------------- */
   function kontext() { return SP.kontext(k.raum, k.schueler, wMap); }
 
   function renderPlan() {
     if (!k.raum.tische || !k.raum.tische.length) {
-      $("#raum").innerHTML = `<div class="empty-state"><div class="big-emoji">🪑</div><h2>Noch keine Tische</h2><p>Lege zuerst in Tab 3 fest, wie viele Tische es gibt.</p><button class="btn primary" id="zuTischen">Zu den Tischen →</button></div>`;
+      $("#raum").innerHTML = `<div class="empty-state"><h2>Noch keine Tische</h2><p>Lege zuerst im Tab «Tische» fest, wie viele Tische es gibt.</p><button class="btn primary" id="zuTischen">Zu den Tischen</button></div>`;
       $("#zuTischen").addEventListener("click", () => zeigeTab("tische"));
       $("#statsCard").innerHTML = ""; $("#detailCard").innerHTML = ""; $("#legende").hidden = true;
       return;
@@ -415,7 +497,7 @@
     $("#legende").hidden = beamer || !k.plan;
     $(".panel").hidden = beamer;
     $("#printTitle").textContent = `Sitzplan Klasse ${k.name}, ${new Date().toLocaleDateString("de-CH")}`;
-    $("#btnVerschieben").textContent = moveMode ? "✓ Fertig verschoben" : "↔ Tische verschieben";
+    $("#btnVerschieben").textContent = moveMode ? "Fertig verschoben" : "Tische verschieben";
     $("#btnVerschieben").classList.toggle("teal", moveMode);
     $("#planHinweis").textContent = moveMode
       ? "Verschiebe-Modus: Tippe auf einen Tisch und dann auf einen anderen Tisch (tauschen) oder auf ein leeres Feld (verschieben)."
@@ -433,7 +515,7 @@
   function renderStats(a) {
     const c = $("#statsCard");
     if (!a) {
-      c.innerHTML = `<h3>Noch kein Sitzplan</h3><p class="small muted">Klicke auf «🎲 Sitzplan ausknobeln». Das Programm probiert tausende Varianten aus und nimmt die, bei der am meisten Wünsche erfüllt sind.</p>`;
+      c.innerHTML = `<h3>Noch kein Sitzplan</h3><p class="small muted">Klicke auf «Sitzplan ausknobeln». Das Programm probiert tausende Varianten aus und nimmt die, bei der am meisten Wünsche erfüllt sind.</p>`;
       return;
     }
     const s = a.stats;
@@ -492,7 +574,7 @@
   }
 
   function klickSitz(t, i) {
-    if (!k.plan) { toast("Zuerst ausknobeln 🎲"); return; }
+    if (!k.plan) { toast("Zuerst den Sitzplan ausknobeln"); return; }
     if (!sel) { sel = { t, i }; renderPlan(); return; }
     if (sel.t === t && sel.i === i) { sel = null; renderPlan(); return; }
     const A = k.plan.sitze[sel.t][sel.i] ?? null, B = k.plan.sitze[t][i] ?? null;
@@ -511,7 +593,7 @@
 
   $("#btnVerschieben").addEventListener("click", () => {
     moveMode = !moveMode; moveSel = null; sel = null;
-    if (!moveMode) { kompaktieren(); speichereStill(); }
+    if (!moveMode) speichereStill();
     renderPlan();
   });
   function klickTisch(id) {
@@ -524,20 +606,15 @@
   function klickSlot(pos) {
     if (!moveSel) return;
     const [c, r] = pos.split(":").map(Number);
+    if (k.raum.zimmer.boden[pos]) return;
     const a = k.raum.tische.find((t) => t.id === moveSel);
     a.col = c; a.row = r;
     moveSel = null; speichereStill(); renderPlan();
   }
-  function kompaktieren() {
-    // leere Reihen entfernen
-    const rows = [...new Set(k.raum.tische.map((t) => t.row))].sort((a, b) => a - b);
-    k.raum.tische.forEach((t) => (t.row = rows.indexOf(t.row)));
-  }
-
   $("#btnKnobeln").addEventListener("click", () => {
     if (!k.raum.tische.length) return zeigeTab("tische");
     const ctx = kontext();
-    if (ctx.seats.length < k.schueler.length) return toast("Zu wenig Plätze: in Tab 3 Tische ergänzen");
+    if (ctx.seats.length < k.schueler.length) return toast("Zu wenig Plätze: im Tab «Tische» ergänzen");
     // fixierte Personen sammeln
     const fixiert = {};
     if (k.plan) (k.plan.fixiert || []).forEach((key) => {
@@ -547,7 +624,7 @@
       if (n && a >= 0) fixiert[n] = a;
     });
     const b = $("#btnKnobeln");
-    b.disabled = true; b.textContent = "🎲 Knoble …";
+    b.disabled = true; b.textContent = "Knoble …";
     setTimeout(() => {
       try {
         const res = SP.optimieren(ctx, fixiert);
@@ -557,7 +634,7 @@
         sel = null; speichereStill(); renderPlan();
         toast("Neuer Sitzplan ✓");
       } catch (e) { alert(e.message); }
-      b.disabled = false; b.textContent = "🎲 Nochmals ausknobeln";
+      b.disabled = false; b.textContent = "Nochmals ausknobeln";
     }, 30);
   });
 
@@ -589,7 +666,7 @@
     });
     try {
       const nr = klassen.filter((x) => /^Beispiel/.test(x.name)).length + 1;
-      const neu = await DB.klasseSpeichern({ name: "Beispiel " + nr, code: neuerCode("BSP" + nr), schueler: namen, offen: true, raum: SP.standardRaum(), plan: null });
+      const neu = await DB.klasseSpeichern({ name: "Beispiel " + nr, code: neuerCode("BSP" + nr), schueler: namen, offen: true, raum: Object.assign(SP.standardRaum(), { zimmer: SP.standardZimmer(4, 4) }), plan: null });
       await DB.beispielWuensche(neu.id, liste);
       await ladeKlassen(neu.id);
       zeigeTab("wuensche");
