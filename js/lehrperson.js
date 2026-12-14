@@ -407,8 +407,8 @@
           if (d.stufe >= 0) cls += " lv" + d.stufe;
           const ok = d.wuensche.filter((w) => w.ok).length;
           if (ok) marks += `<i>♥${ok}</i>`;
-          if (d.tabus.some((x) => x.lvl === 2)) marks += "<i>⚠</i>";
-          if (d.vorne === false || d.pflicht === false) marks += "<i>Vorgabe ✗</i>";
+          if (d.tabus.some((x) => x.lvl === 2)) marks += "<i class=\"bad\">⚠</i>";
+          if (d.vorne === false || d.pflicht === false || (d.getrenntVerletzt || []).length) marks += "<i class=\"bad\">Vorgabe ✗</i>";
           if (sel && plan.sitze[sel.t]) {
             const sd = ausw.pro[plan.sitze[sel.t][sel.i]];
             if (sd && sd.wuensche && sd.wuensche.some((w) => w.name === name)) cls += " hl";
@@ -563,7 +563,8 @@
       ${zeile("beide Wünsche erfüllt", `${s.beideWuensche}/${s.mitWunsch}`)}
       ${zeile("«Lieber nicht» verletzt", s.tabuKonflikte, s.tabuKonflikte > 0)}
       ${zeile("Deine Vorgaben verletzt", s.lpKonflikte, s.lpKonflikte > 0)}
-      ${s.lpKonflikte ? '<p class="small" style="color:var(--red)">Eine Vorgabe lässt sich mit diesen Tischen nicht einhalten. Prüfe im Tab «Tische», ob es genug passende Tische gibt.</p>' : ""}
+      ${s.lpKonflikte ? `<div class="warnbox small"><b>Verletzt:</b><ul>${s.verletzt.map((v) => `<li>${esc(v)}</li>`).join("")}</ul>
+        Das passiert, wenn du eine Vorgabe nach dem Ausknobeln hinzugefügt oder Plätze von Hand getauscht hast. Einfach <b>nochmals ausknobeln</b>, fixierte Plätze (📌) bleiben. Klappt es dann immer noch nicht, gibt es zu wenig passende Tische (Tab «Tische») oder fixierte Plätze stehen im Weg.</div>` : ""}
       <p class="small muted" style="margin-bottom:0">Nicht zufrieden? Einfach nochmals ausknobeln, es gibt oft mehrere gute Lösungen.</p>`;
   }
 
@@ -639,7 +640,8 @@
     if (fb && B) f.add(ka);
     k.plan.fixiert = [...f];
     sel = null; speichereStill(); renderPlan();
-    toast("Getauscht ✓");
+    const nachher = SP.auswerten(kontext(), k.plan.sitze).stats;
+    toast(nachher.lpKonflikte ? "Getauscht. Achtung: Jetzt ist eine deiner Vorgaben verletzt" : "Getauscht");
   }
 
   $("#btnVerschieben").addEventListener("click", () => {

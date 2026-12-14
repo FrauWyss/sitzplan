@@ -462,21 +462,47 @@
         if (wOk >= 1) stats.minEinWunsch++;
         if (wOk >= 2 || (wOk >= 1 && st.wunsch.length === 1)) stats.beideWuensche++;
       }
-      // Stufe 0–3 für die Farbe
-      let lv;
-      if (!st.hatDaten) lv = -1;
-      else if (d.tabus.some((t) => t.lvl === 2) || d.vorne === false || d.pflicht === false) lv = 0;
-      else {
-        const pts = (d.tisch === "erste" ? 2 : d.tisch === "auch" ? 1 : d.tisch === null ? 1 : 0) + Math.min(wOk, 2);
-        lv = pts >= 3 ? 3 : pts === 2 ? 2 : 1;
-      }
-      d.stufe = lv;
+      d.hatDaten = st.hatDaten; d.wOk = wOk;
       d.ort_seat = seat.ort; d.reihe_seat = seat.reihe; d.typ_seat = seat.typ;
       pro[st.name] = d;
     });
+    // Liste aller verletzten Vorgaben (für die Anzeige)
+    stats.verletzt = [];
+    studs.forEach((st) => {
+      const d = pro[st.name];
+      if (!d || d.ohnePlatz) return;
+      if (d.pflicht === false) stats.verletzt.push(`${st.name} sitzt nicht am ${SP.TYP_LABEL[d.pflichtTyp]}`);
+      if (d.vorne === false) stats.verletzt.push(`${st.name} sitzt nicht vorne`);
+    });
     getrennt.forEach(([x, y]) => {
       const a = seatOf[x], b = seatOf[y];
-      if (a >= 0 && b >= 0 && neben[a][b]) stats.lpKonflikte++;
+      if (a >= 0 && b >= 0 && neben[a][b]) {
+        stats.lpKonflikte++;
+        stats.verletzt.push(`${ctx.namen[x]} und ${ctx.namen[y]} sitzen nebeneinander`);
+        [[x, y], [y, x]].forEach(([p, q]) => {
+          const d = pro[ctx.namen[p]];
+          if (d && !d.ohnePlatz) (d.getrenntVerletzt = d.getrenntVerletzt || []).push(ctx.namen[q]);
+        });
+      }
+    });
+    // Farbe: grün = alles erfüllt, gelb = teilweise, rot = nichts erfüllt
+    const getrenntPers = new Set(getrennt.flat().map((i) => ctx.namen[i]));
+    studs.forEach((st) => {
+      const d = pro[st.name];
+      if (!d || d.ohnePlatz) return;
+      const k = [];
+      if (st.hatDaten) {
+        if (d.tisch !== null) k.push(d.tisch !== "nein");
+        if (d.wuensche.length) k.push(d.wOk > 0);
+        if (d.tabus.length) k.push(!d.tabus.some((t) => t.lvl === 2));
+        if (d.ort !== null) k.push(d.ort);
+        if (d.reihe !== null) k.push(d.reihe);
+      }
+      if (d.pflicht !== null) k.push(d.pflicht);
+      if (d.vorne !== null) k.push(d.vorne);
+      if (getrenntPers.has(st.name)) k.push(!(d.getrenntVerletzt || []).length);
+      const ok = k.filter(Boolean).length;
+      d.stufe = !k.length ? -1 : ok === k.length ? 3 : ok === 0 ? 0 : 2;
     });
     stats.score = score(ctx, Array.from(seatOf).map((v) => (v < 0 ? 0 : v)));
     return { pro, stats };

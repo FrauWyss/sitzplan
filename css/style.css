@@ -348,3 +348,17 @@ pre{background:var(--blue);color:#eef3f7;padding:14px;border-radius:var(--radius
 .raum .tisch .sitze{gap:3px}
 .beamer .raum .tisch .sitz{font-size:.86rem}
 .sitz .marks{bottom:-6px}
+
+/* deutlichere Farben: Konflikt klar rot, «wenig erfüllt» neutral */
+.analyse .sitz.lv1{background:#eef1f4;border-color:#c4ced7}
+.analyse .sitz.lv0{background:#f6d3cf;border:2px solid var(--red);color:#7d201a}
+.legende .l1::before{background:#eef1f4}
+.legende .l0::before{background:#f6d3cf;border:2px solid var(--red)}
+.warnbox{background:var(--red-soft);border-left:3px solid var(--red);border-radius:var(--radius-s);padding:8px 10px;margin:8px 0;color:#5e1f1a}
+.warnbox ul{margin:4px 0 6px;padding-left:18px}
+
+/* Farbregel: grün alles, gelb teilweise, rot nichts */
+.analyse .sitz.lv2{background:#fbf1cf;border-color:#e0c260}
+.analyse .sitz.lv0{background:#f6d3cf;border:2px solid var(--red);color:#7d201a}
+.legende .l2::before{background:#fbf1cf}
+.sitz .marks i.bad{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
