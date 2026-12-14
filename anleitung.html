@@ -54,7 +54,7 @@
       <li><b>Tab 1: Klasse &amp; Link.</b> Klasse erstellen, Namen einfügen (eine Person pro Zeile, z. B. «Lena M.»), <b>Speichern</b>. Rechts erscheinen Klassencode, Link und QR-Code. Mit «Auf dem Beamer zeigen» kommt alles gross auf den Bildschirm.</li>
       <li><b>Im Unterricht ausfüllen lassen</b> (ca. 10 Minuten). Vorher kurz besprechen: «Neben wem kann ich arbeiten?» ist eine andere Frage als «Mit wem bin ich befreundet?».</li>
       <li><b>Tab 2: Wünsche.</b> Hier siehst du, wer schon geantwortet hat und wer noch fehlt. ↔ zeigt gegenseitige Wünsche. Die «Lieber nicht»-Spalte ist verschwommen, bis du sie mit dem Schalter «Lieber nicht» anzeigen einblendest (praktisch, falls der Beamer läuft).
-        <br>Zusätzlich kannst du <b>vorne</b> ankreuzen (die Person kommt sicher nach vorne) und eigene <b>Nicht-zusammen-Paare</b> festlegen. Beides siehst nur du.</li>
+        <br>Im Kasten <b>«Deine Vorgaben»</b> legst du fest, wer <b>an einem bestimmten Tisch</b> sitzen muss (z. B. Einzeltisch), wer <b>nicht nebeneinander</b> sitzen darf und wer <b>vorne</b> sitzen muss. Vorgaben gehen vor allem anderen: Sie werden immer eingehalten, erst danach kommen die Wünsche der Klasse. Das siehst nur du.</li>
       <li><b>Umfrage schliessen:</b> In Tab 1 den Schalter «Umfrage ist offen» ausschalten und speichern. Dann kann niemand mehr etwas ändern.</li>
       <li><b>Tab 3: Zimmer.</b> Hier baust du dein echtes Klassenzimmer nach. Werkzeug wählen (z. B. «Tür Gruppenraum») und dann auf ein Stück Wand klicken. Für den Boden gibt es «Lehrerpult» und «kein Sitzplatz» (z. B. für eine Aussparung beim Fenster). Mit «Breite» und «Tiefe» passt du die Grösse an, ein Feld bietet Platz für einen Tisch.
         <br>Wichtig: Die Wand mit der <b>Wandtafel</b> gilt als «vorne». Wo die <b>Fenster</b> und die <b>Schränke</b> sind, bestimmt die «Fensterseite» und «Schrankwand» aus den Wünschen. Hast du mehrere Klassen im gleichen Zimmer, kannst du das Zimmer mit «Zimmer übernehmen von …» kopieren.</li>
@@ -89,8 +89,8 @@
         <tr><td>«Lieber nicht»-Person am Nachbartisch</td><td>−8</td></tr>
         <tr><td>Fensterseite/Schrankwand passt</td><td>+2</td></tr>
         <tr><td>vorne/hinten passt</td><td>+2</td></tr>
-        <tr><td>«muss vorne», sitzt aber nicht vorne</td><td>−60</td></tr>
-        <tr><td>deine Nicht-zusammen-Regel verletzt</td><td>−80 (Nachbartisch −12)</td></tr>
+        <tr><td><b>Deine Vorgabe</b> verletzt (Tisch, vorne, nicht nebeneinander)</td><td>−1000 (wird praktisch nie in Kauf genommen)</td></tr>
+        <tr><td>Nicht-nebeneinander-Paar am Nachbartisch</td><td>−20</td></tr>
       </tbody>
     </table></div>
     <p class="small muted" style="margin-top:10px">«Daneben» heisst: am gleichen Gruppen- oder Partnertisch. Bei Einzeltischen zählt der Einzeltisch direkt links oder rechts (von der Wandtafel aus gesehen). «Vorne» ist das Drittel des Zimmers bei der Wandtafel, «Fensterseite» und «Schrankwand» die Felder nahe bei Fenstern bzw. Schränken. Die Punkte kannst du in <code>js/sitzplan.js</code> ganz oben (<code>SP.W</code>) anpassen.</p>

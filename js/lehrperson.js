@@ -60,7 +60,7 @@
     const x = klassen.find((x) => x.id === id);
     k = JSON.parse(JSON.stringify(x));
     k.raum = Object.assign(SP.standardRaum(), k.raum || {});
-    k.raum.regeln = Object.assign({ vorne: [], getrennt: [] }, k.raum.regeln || {});
+    k.raum.regeln = Object.assign({ vorne: [], getrennt: [], tisch: {} }, k.raum.regeln || {});
     if (!k.raum.zimmer) {
       const t = k.raum.tische || [];
       const cols = Math.max(3, k.raum.spaltenEff || 3);
@@ -168,6 +168,7 @@
       // Regeln aufräumen; Sitzplan nur behalten, wenn er noch passt
       k.raum.regeln.vorne = k.raum.regeln.vorne.filter((n) => namen.includes(n));
       k.raum.regeln.getrennt = k.raum.regeln.getrennt.filter((p) => namen.includes(p[0]) && namen.includes(p[1]));
+      Object.keys(k.raum.regeln.tisch || {}).forEach((n) => { if (!namen.includes(n)) delete k.raum.regeln.tisch[n]; });
       if (k.plan) k.plan = null;
     }
     try {
@@ -240,7 +241,7 @@
       const tl = (d.tabu || []).map(esc).join("<br>") || "–";
       html += `<tr>
         <td><b>${esc(name)}</b>${r && r.anzahl > 1 ? `<div class="small muted">${r.anzahl}× gesendet</div>` : ""}</td>
-        <td>${tag(d.tisch && d.tisch.erste)}${((d.tisch && d.tisch.auch) || []).map((a) => tag(a, true)).join("")}</td>
+        <td>${tag(d.tisch && d.tisch.erste)}${((d.tisch && d.tisch.auch) || []).map((a) => tag(a, true)).join("")}${k.raum.regeln.tisch[name] ? `<div class="small" style="color:var(--blue-2);font-weight:600">Vorgabe: ${SP.TYP_LABEL[k.raum.regeln.tisch[name]]}</div>` : ""}</td>
         <td>${wl || "–"}</td>
         <td class="tabu-cell"><span class="${d.tabu && d.tabu.length ? blur : ""}">${tl}</span></td>
         <td>${SP.ORT_LABEL[d.ort] || "–"}<br><span class="muted small">${SP.REIHE_LABEL[d.reihe] || ""}</span></td>
@@ -268,20 +269,38 @@
   }
 
   function renderRegeln() {
-    $("#vorneListe").innerHTML = k.raum.regeln.vorne.map((n) => `<span class="namechip">📍 ${esc(n)}</span>`).join("") || '<span class="muted small">niemand</span>';
+    const R = k.raum.regeln;
     const opts = '<option value="">Person …</option>' + k.schueler.map((n) => `<option>${esc(n)}</option>`).join("");
-    $("#g1").innerHTML = opts; $("#g2").innerHTML = opts;
-    $("#getrenntListe").innerHTML = k.raum.regeln.getrennt.map((p, i) =>
-      `<li><span>${esc(p[0])} ✕ ${esc(p[1])}</span><button class="btn small ghost" data-rm="${i}">entfernen</button></li>`).join("");
-    $$("#getrenntListe [data-rm]").forEach((b) => b.addEventListener("click", () => {
-      k.raum.regeln.getrennt.splice(+b.dataset.rm, 1); speichereStill(); renderRegeln();
-    }));
+    ["#p1", "#g1", "#g2", "#v1"].forEach((id) => ($(id).innerHTML = opts));
+    const leer = '<li class="leer muted small">keine</li>';
+    $("#pflichtListe").innerHTML = Object.entries(R.tisch).map(([n, t]) =>
+      `<li><span><b>${esc(n)}</b> an ${SP.TYP_LABEL[t]}</span><button class="btn small ghost" data-rmp="${esc(n)}">entfernen</button></li>`).join("") || leer;
+    $("#getrenntListe").innerHTML = R.getrennt.map((p, i) =>
+      `<li><span><b>${esc(p[0])}</b> und <b>${esc(p[1])}</b></span><button class="btn small ghost" data-rm="${i}">entfernen</button></li>`).join("") || leer;
+    $("#vorneListe").innerHTML = R.vorne.map((n) =>
+      `<li><span><b>${esc(n)}</b></span><button class="btn small ghost" data-rmv="${esc(n)}">entfernen</button></li>`).join("") || leer;
+    $$("#pflichtListe [data-rmp]").forEach((b) => b.addEventListener("click", () => { delete R.tisch[b.dataset.rmp]; regelGeaendert(); }));
+    $$("#getrenntListe [data-rm]").forEach((b) => b.addEventListener("click", () => { R.getrennt.splice(+b.dataset.rm, 1); regelGeaendert(); }));
+    $$("#vorneListe [data-rmv]").forEach((b) => b.addEventListener("click", () => { R.vorne = R.vorne.filter((n) => n !== b.dataset.rmv); regelGeaendert(); renderWuensche(); }));
   }
+  function regelGeaendert() { speichereStill(); renderWuensche(); }
+  $("#btnPflicht").addEventListener("click", () => {
+    const n = $("#p1").value, t = $("#pTyp").value;
+    if (!n) return toast("Bitte eine Person wählen");
+    k.raum.regeln.tisch[n] = t; regelGeaendert();
+    const fehlt = SP.vorgabenPruefen(k.raum, k.schueler);
+    if (k.raum.tische.length && fehlt.length) toast(`Achtung: zu wenig Plätze an ${SP.TYP_LABEL[fehlt[0].typ]}en, im Tab «Tische» ergänzen`);
+  });
   $("#btnGetrennt").addEventListener("click", () => {
     const a = $("#g1").value, b = $("#g2").value;
     if (!a || !b || a === b) return toast("Bitte zwei verschiedene Personen wählen");
     if (k.raum.regeln.getrennt.some((p) => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a))) return;
-    k.raum.regeln.getrennt.push([a, b]); speichereStill(); renderRegeln();
+    k.raum.regeln.getrennt.push([a, b]); regelGeaendert();
+  });
+  $("#btnVorne").addEventListener("click", () => {
+    const n = $("#v1").value;
+    if (!n || k.raum.regeln.vorne.includes(n)) return;
+    k.raum.regeln.vorne.push(n); regelGeaendert(); renderWuensche();
   });
 
   /* ---------------- TAB 3: Tische ---------------- */
@@ -301,8 +320,8 @@
     else {
       const gleich = v.gruppen === +r.gruppen && v.partner === +r.partner && v.einzel === +r.einzel;
       $("#vorschlag").innerHTML = `
-        <h3>💡 Vorschlag: ${v.gruppen} Gruppentische, ${v.partner} Partnertische, ${v.einzel} Einzeltische</h3>
-        <div>Gewünscht haben (1. Wahl): ${v.anzahl.gruppe}× Gruppe, ${v.anzahl.partner}× Partner, ${v.anzahl.einzel}× Einzel${antw < k.schueler.length ? `, ${k.schueler.length - antw} ohne Antwort` : ""}.</div>
+        <h3>Vorschlag: ${v.gruppen} Gruppentische, ${v.partner} Partnertische, ${v.einzel} Einzeltische</h3>
+        <div>Gewünscht bzw. von dir vorgegeben (1. Wahl): ${v.anzahl.gruppe}× Gruppe, ${v.anzahl.partner}× Partner, ${v.anzahl.einzel}× Einzel${antw < k.schueler.length ? `, ${k.schueler.length - antw} ohne Antwort` : ""}.</div>
         <div>Damit bekommen <b>${v.erste}</b> ihre erste Wahl${v.auch ? `, <b>${v.auch}</b> eine Tischform, die für sie auch okay ist` : ""}${v.nein ? `, <b>${v.nein}</b> leider nicht` : ""}. ${v.plaetze} Plätze für ${v.n} Personen.</div>
         <div class="btnrow">${gleich ? '<span class="tag partner">✓ übernommen</span>' : '<button class="btn teal small" id="btnVorschlag">Vorschlag übernehmen</button>'}</div>`;
       const b = $("#btnVorschlag");
@@ -312,6 +331,11 @@
     const pi = $("#platzinfo");
     pi.textContent = `${p} Plätze für ${n} Schüler:innen` + (p < n ? `: es fehlen ${n - p} Plätze!` : p > n ? ` (${p - n} frei)` : " ✓");
     pi.classList.toggle("warn", p < n);
+    const fehlt = SP.vorgabenPruefen(r, k.schueler);
+    if (fehlt.length) {
+      pi.innerHTML = esc(pi.textContent) + "<br>Deine Vorgaben passen nicht: " + fehlt.map((f) => `${f.muss} Personen müssen an ${SP.TYP_LABEL[f.typ]}e, es gibt aber nur ${f.hat} Plätze`).join(", ") + ".";
+      pi.classList.add("warn");
+    }
     $("#btnWeiterPlan").disabled = p < n || n === 0;
     renderRaum($("#vorschau"), { vorschau: true });
   }
@@ -386,7 +410,7 @@
             const ok = d.wuensche.filter((w) => w.ok).length;
             if (ok) marks += `<i>♥${ok}</i>`;
             if (d.tabus.some((x) => x.lvl === 2)) marks += "<i>⚠</i>";
-            if (d.vorne === false) marks += "<i>vorne ✗</i>";
+            if (d.vorne === false || d.pflicht === false) marks += "<i>Vorgabe ✗</i>";
             if (sel && plan.sitze[sel.t]) {
               const sd = ausw.pro[plan.sitze[sel.t][sel.i]];
               if (sd && sd.wuensche && sd.wuensche.some((w) => w.name === name)) cls += " hl";
@@ -527,7 +551,8 @@
       ${zeile("mind. 1 Wunschnachbar:in", `${s.minEinWunsch}/${s.mitWunsch}`)}
       ${zeile("beide Wünsche erfüllt", `${s.beideWuensche}/${s.mitWunsch}`)}
       ${zeile("«Lieber nicht» verletzt", s.tabuKonflikte, s.tabuKonflikte > 0)}
-      ${zeile("Deine Regeln verletzt", s.lpKonflikte, s.lpKonflikte > 0)}
+      ${zeile("Deine Vorgaben verletzt", s.lpKonflikte, s.lpKonflikte > 0)}
+      ${s.lpKonflikte ? '<p class="small" style="color:var(--red)">Eine Vorgabe lässt sich mit diesen Tischen nicht einhalten. Prüfe im Tab «Tische», ob es genug passende Tische gibt.</p>' : ""}
       <p class="small muted" style="margin-bottom:0">Nicht zufrieden? Einfach nochmals ausknobeln, es gibt oft mehrere gute Lösungen.</p>`;
   }
 
@@ -549,19 +574,28 @@
     const d = a && a.pro[name], w = wMap[name];
     const ic = (v) => (v === true ? '<span class="ok">✓</span>' : v === false ? '<span class="nok">✗</span>' : '<span class="neutral">–</span>');
     let html = `<h3>${esc(name)}</h3>`;
+    // Vorgaben zuerst
+    const vg = [];
+    if (d && d.pflicht !== null) vg.push(`<li>${ic(d.pflicht)} muss an ${SP.TYP_LABEL[d.pflichtTyp]}</li>`);
+    if (d && d.vorne !== null) vg.push(`<li>${ic(d.vorne)} muss vorne sitzen</li>`);
+    (k.raum.regeln.getrennt || []).filter((p) => p.includes(name)).forEach((p) => {
+      const anderer = p[0] === name ? p[1] : p[0];
+      const ok = !(a && a.pro[anderer] && k.plan && nebenIn(name, anderer));
+      vg.push(`<li>${ic(ok)} nicht neben ${esc(anderer)}</li>`);
+    });
+    if (vg.length) html += `<div class="vg-box"><div class="wz-titel">Deine Vorgaben</div><ul class="detail-list">${vg.join("")}</ul></div>`;
     if (!w) html += `<p class="small muted">Hat (noch) keine Wünsche abgegeben.</p>`;
     else {
-      html += `<ul class="detail-list">
+      html += `<div class="wz-titel" style="margin-top:8px">Wünsche</div><ul class="detail-list">
         <li>${ic(d.tisch === "erste" ? true : d.tisch === "auch" ? null : false)} Tisch: wünscht ${tag(w.tisch.erste)}, sitzt am ${tag(d.typ_seat)}${d.tisch === "auch" ? ' <span class="small muted">(ginge auch)</span>' : ""}</li>
         ${d.wuensche.map((x, i) => `<li>${ic(x.ok)} ${i + 1}. Wunsch: ${esc(x.name)}</li>`).join("")}
         ${d.tabus.length ? (geheim()
-          ? `<li>${ic(!d.tabus.some((x) => x.lvl === 2))} «Lieber nicht»: ${d.tabus.some((x) => x.lvl === 2) ? "Konflikt" : "eingehalten"} <span class="small muted">(🔒 Namen im Tab Wünsche einblenden)</span></li>`
+          ? `<li>${ic(!d.tabus.some((x) => x.lvl === 2))} «Lieber nicht»: ${d.tabus.some((x) => x.lvl === 2) ? "Konflikt" : "eingehalten"} <span class="small muted">(Namen im Tab Wünsche einblenden)</span></li>`
           : d.tabus.map((x) => `<li>${ic(x.lvl === 0 ? true : x.lvl === 1 ? null : false)} nicht neben ${esc(x.name)}${x.lvl === 1 ? ' <span class="small muted">(Nachbartisch)</span>' : ""}</li>`).join("")) : ""}
         <li>${ic(d.ort)} Platz: ${SP.ORT_LABEL[w.ort] || "–"}</li>
         <li>${ic(d.reihe)} Reihe: ${SP.REIHE_LABEL[w.reihe] || "–"}</li>
-        ${d.vorne !== null ? `<li>${ic(d.vorne)} 📍 muss vorne sitzen</li>` : ""}
       </ul>`;
-      if (w.bemerkung) html += `<div class="hint small">💬 ${esc(w.bemerkung)}</div>`;
+      if (w.bemerkung) html += `<div class="hint small">${esc(w.bemerkung)}</div>`;
     }
     html += `<div class="btnrow"><button class="btn small" id="btnFix">${fix ? "📌 Lösen" : "📌 Fixieren"}</button><button class="btn small ghost" id="btnAbbr">Auswahl aufheben</button></div>`;
     c.innerHTML = html;
@@ -571,6 +605,12 @@
       k.plan.fixiert = [...f]; speichereStill(); renderPlan();
     });
     $("#btnAbbr").addEventListener("click", () => { sel = null; renderPlan(); });
+  }
+
+  function nebenIn(x, y) {
+    const ctx = kontext(), so = SP.seatOfAusSitze(ctx, k.plan.sitze);
+    const a = so[ctx.idx[x]], b = so[ctx.idx[y]];
+    return a >= 0 && b >= 0 && !!ctx.neben[a][b];
   }
 
   function klickSitz(t, i) {

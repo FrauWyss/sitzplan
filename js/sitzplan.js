@@ -17,13 +17,14 @@
     // 2. «Lieber nicht» zählt mehr als die Wünsche
     tabuNeben: -30, tabuNah: -8,
     ort: 2, reihe: 2,
-    lpVorne: -60, lpGetrenntNeben: -80, lpGetrenntNah: -12
+    // Vorgaben der Lehrperson: gehen vor allem anderen
+    lpTisch: -1000, lpVorne: -1000, lpGetrenntNeben: -1000, lpGetrenntNah: -20
   };
 
   SP.standardRaum = () => ({
     gruppengroesse: 4, gruppen: 0, partner: 0, einzel: 0,
     anordnung: "einzel-vorne", maxEinzel: "", maxTische: "",
-    regeln: { vorne: [], getrennt: [] }, tische: [], zimmer: null
+    regeln: { vorne: [], getrennt: [], tisch: {} }, tische: [], zimmer: null
   });
 
   /* ---------- 1. Vorschlag: wie viele Tische von welcher Art ---------- */
@@ -47,22 +48,35 @@
     const k = +raum.gruppengroesse || 4;
     const maxE = raum.maxEinzel === "" || raum.maxEinzel == null ? N : +raum.maxEinzel;
     const maxT = raum.maxTische === "" || raum.maxTische == null ? Infinity : +raum.maxTische;
-    const prefs = namen.map((n) => (wMap[n] && wMap[n].tisch) || null);
+    const pflicht = (raum.regeln && raum.regeln.tisch) || {};
+    const prefs = namen.map((n) => (pflicht[n] ? { erste: pflicht[n], auch: [] } : (wMap[n] && wMap[n].tisch) || null));
+    const muss = { gruppe: 0, partner: 0, einzel: 0 };
+    namen.forEach((n) => { if (pflicht[n]) muss[pflicht[n]]++; });
     const anzahl = { gruppe: 0, partner: 0, einzel: 0 };
     prefs.forEach((p) => p && p.erste && anzahl[p.erste]++);
     let best = null;
     for (let g = 0; g <= Math.ceil(N / k) + 1; g++)
       for (let p = 0; p <= Math.ceil(N / 2) + 1; p++)
-        for (let e = 0; e <= Math.min(maxE, N); e++) {
+        for (let e = 0; e <= Math.min(Math.max(maxE, muss.einzel), N); e++) {
           const plaetze = g * k + 2 * p + e;
           if (plaetze < N || plaetze > N + Math.max(2, k - 1)) continue;
           if (g + p + e > maxT) continue;
+          if (g * k < muss.gruppe || 2 * p < muss.partner || e < muss.einzel) continue;
           const m = matchWert(prefs, { gruppe: g * k, partner: 2 * p, einzel: e });
           // leere Plätze und viele Tische (Platzbedarf) leicht bestrafen
           const wert = m.wert - (plaetze - N) * 2 - (g + p + e) * 0.6;
           if (!best || wert > best.wert) best = { gruppen: g, partner: p, einzel: e, plaetze, wert, ...m, n: N, anzahl };
         }
     return best;
+  };
+
+  // Prüft, ob die Tisch-Vorgaben mit den vorhandenen Tischen überhaupt erfüllbar sind
+  SP.vorgabenPruefen = function (raum, namen) {
+    const pflicht = (raum.regeln && raum.regeln.tisch) || {};
+    const muss = { gruppe: 0, partner: 0, einzel: 0 };
+    namen.forEach((n) => { if (pflicht[n]) muss[pflicht[n]]++; });
+    const hat = { gruppe: (+raum.gruppen || 0) * (+raum.gruppengroesse || 4), partner: (+raum.partner || 0) * 2, einzel: +raum.einzel || 0 };
+    return Object.keys(muss).filter((t) => muss[t] > hat[t]).map((t) => ({ typ: t, muss: muss[t], hat: hat[t] }));
   };
 
   SP.plaetze = (raum) => (+raum.gruppen || 0) * (+raum.gruppengroesse || 4) + (+raum.partner || 0) * 2 + (+raum.einzel || 0);
@@ -237,6 +251,8 @@
     const regeln = raum.regeln || { vorne: [], getrennt: [] };
     const vorneSet = new Set((regeln.vorne || []).filter((n) => n in idx).map((n) => idx[n]));
     const getrennt = (regeln.getrennt || []).filter((p) => p[0] in idx && p[1] in idx).map((p) => [idx[p[0]], idx[p[1]]]);
+    const tischPflicht = new Array(namen.length).fill(null);
+    Object.entries(regeln.tisch || {}).forEach(([n, typ]) => { if (n in idx && typ) tischPflicht[idx[n]] = typ; });
     const studs = namen.map((n) => {
       const d = wMap[n] || {};
       const t = d.tisch || {};
@@ -249,12 +265,12 @@
         reihe: d.reihe && d.reihe !== "egal" ? d.reihe : null
       };
     });
-    return { seats, neben, nah, studs, namen, idx, vorneSet, getrennt };
+    return { seats, neben, nah, studs, namen, idx, vorneSet, getrennt, tischPflicht };
   };
 
   /* ---------- 4. Bewertung ---------- */
   function score(ctx, seatOf) {
-    const W = SP.W, { seats, neben, nah, studs, vorneSet, getrennt } = ctx;
+    const W = SP.W, { seats, neben, nah, studs, vorneSet, getrennt, tischPflicht } = ctx;
     let total = 0;
     for (let s = 0; s < studs.length; s++) {
       const st = studs[s], a = seatOf[s], seat = seats[a];
@@ -272,6 +288,7 @@
       if (st.ort && seat.ort === st.ort) total += W.ort;
       if (st.reihe && seat.reihe === st.reihe) total += W.reihe;
       if (vorneSet.has(s) && seat.reihe !== "vorne") total += W.lpVorne;
+      if (tischPflicht[s] && seat.typ !== tischPflicht[s]) total += W.lpTisch;
     }
     for (const [x, y] of getrennt) {
       const a = seatOf[x], b = seatOf[y];
@@ -307,7 +324,15 @@
       for (let s = 0; s < N; s++) if (!fixStuds.has(s)) beweglich.push(s);
       const pos = frei.slice();
       for (let i = pos.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [pos[i], pos[j]] = [pos[j], pos[i]]; }
-      beweglich.forEach((s, i) => { content[pos[i]] = s; seatOf[s] = pos[i]; });
+      // Personen mit Tisch-Vorgabe zuerst an einen passenden Tisch setzen
+      const genommen = new Set();
+      const reihenfolge = beweglich.filter((s) => ctx.tischPflicht[s]).concat(beweglich.filter((s) => !ctx.tischPflicht[s]));
+      reihenfolge.forEach((s) => {
+        const typ = ctx.tischPflicht[s];
+        let a = typ ? pos.find((x) => !genommen.has(x) && ctx.seats[x].typ === typ) : undefined;
+        if (a === undefined) a = pos.find((x) => !genommen.has(x));
+        genommen.add(a); content[a] = s; seatOf[s] = a;
+      });
 
       let cur = score(ctx, seatOf), T = T0;
       for (let it = 0; it < iters; it++, T *= alpha) {
@@ -354,7 +379,7 @@
   /* ---------- 6. Auswertung (für die Anzeige) ---------- */
   SP.auswerten = function (ctx, sitze) {
     const seatOf = SP.seatOfAusSitze(ctx, sitze);
-    const { seats, neben, nah, studs, vorneSet, getrennt } = ctx;
+    const { seats, neben, nah, studs, vorneSet, getrennt, tischPflicht } = ctx;
     const pro = {};
     const stats = { n: studs.length, mitDaten: 0, tischErste: 0, tischAuch: 0, minEinWunsch: 0, beideWuensche: 0, mitWunsch: 0, tabuKonflikte: 0, lpKonflikte: 0, ohnePlatz: 0 };
     studs.forEach((st, s) => {
@@ -362,7 +387,7 @@
       if (a < 0) { stats.ohnePlatz++; pro[st.name] = { ohnePlatz: true }; return; }
       const seat = seats[a];
       if (st.hatDaten) stats.mitDaten++;
-      const d = { tisch: null, wuensche: [], tabus: [], ort: null, reihe: null, vorne: null };
+      const d = { tisch: null, wuensche: [], tabus: [], ort: null, reihe: null, vorne: null, pflicht: null, pflichtTyp: tischPflicht[s] };
       if (st.erste) {
         d.tisch = seat.typ === st.erste ? "erste" : st.auch.has(seat.typ) ? "auch" : "nein";
         if (d.tisch === "erste") stats.tischErste++;
@@ -381,6 +406,7 @@
       if (st.ort) d.ort = seat.ort === st.ort;
       if (st.reihe) d.reihe = seat.reihe === st.reihe;
       if (vorneSet.has(s)) { d.vorne = seat.reihe === "vorne"; if (!d.vorne) stats.lpKonflikte++; }
+      if (tischPflicht[s]) { d.pflicht = seat.typ === tischPflicht[s]; if (!d.pflicht) stats.lpKonflikte++; }
       const wOk = d.wuensche.filter((w) => w.ok).length;
       if (st.wunsch.length) {
         stats.mitWunsch++;
@@ -390,7 +416,7 @@
       // Stufe 0–3 für die Farbe
       let lv;
       if (!st.hatDaten) lv = -1;
-      else if (d.tabus.some((t) => t.lvl === 2) || d.vorne === false) lv = 0;
+      else if (d.tabus.some((t) => t.lvl === 2) || d.vorne === false || d.pflicht === false) lv = 0;
       else {
         const pts = (d.tisch === "erste" ? 2 : d.tisch === "auch" ? 1 : d.tisch === null ? 1 : 0) + Math.min(wOk, 2);
         lv = pts >= 3 ? 3 : pts === 2 ? 2 : 1;

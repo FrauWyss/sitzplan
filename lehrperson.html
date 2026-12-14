@@ -118,20 +118,28 @@
           <p id="wInfo" class="muted"></p>
           <div class="namechips" id="fehlende"></div>
         </div>
-        <div class="tablewrap" style="margin-bottom:18px"><table class="daten" id="wTabelle"></table></div>
-        <div class="grid2">
-          <div class="card">
-            <h3>Muss vorne sitzen</h3>
-            <p class="small muted">Nur für dich sichtbar. Das Programm setzt diese Personen sicher in die vorderen Reihen. Haken direkt in der Tabelle oben setzen (Spalte «vorne»).</p>
-            <div class="namechips" id="vorneListe"></div>
-          </div>
-          <div class="card">
-            <h3>Nicht zusammen setzen</h3>
-            <p class="small muted">Deine eigenen Regeln, zusätzlich zu den Wünschen der Klasse. Wird sehr stark gewichtet.</p>
-            <div class="inline"><select id="g1"></select><select id="g2"></select><button id="btnGetrennt" class="btn small">＋</button></div>
-            <ul class="regeln-liste" id="getrenntListe"></ul>
+        <div class="card vorgaben">
+          <h2>Deine Vorgaben</h2>
+          <p class="small muted">Nur für dich sichtbar. Vorgaben gehen <b>vor allem anderen</b>: Das Programm hält sie immer ein und erfüllt erst danach die Wünsche der Klasse.</p>
+          <div class="vorgaben-grid">
+            <div>
+              <h3>Muss an diesem Tisch sitzen</h3>
+              <div class="inline"><select id="p1"></select><select id="pTyp" style="flex:0 0 150px;min-width:150px"><option value="einzel">Einzeltisch</option><option value="partner">Partnertisch</option><option value="gruppe">Gruppentisch</option></select><button id="btnPflicht" class="btn small">Hinzufügen</button></div>
+              <ul class="regeln-liste" id="pflichtListe"></ul>
+            </div>
+            <div>
+              <h3>Nicht nebeneinander</h3>
+              <div class="inline"><select id="g1"></select><select id="g2"></select><button id="btnGetrennt" class="btn small">Hinzufügen</button></div>
+              <ul class="regeln-liste" id="getrenntListe"></ul>
+            </div>
+            <div>
+              <h3>Muss vorne sitzen</h3>
+              <div class="inline"><select id="v1"></select><button id="btnVorne" class="btn small">Hinzufügen</button></div>
+              <ul class="regeln-liste" id="vorneListe"></ul>
+            </div>
           </div>
         </div>
+        <div class="tablewrap" style="margin-bottom:18px"><table class="daten" id="wTabelle"></table></div>
       </section>
 
       <!-- TAB 3: Zimmer -->

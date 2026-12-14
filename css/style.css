@@ -317,3 +317,12 @@ pre{background:var(--blue);color:#eef3f7;padding:14px;border-radius:var(--radius
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 .print-title{display:none;margin-bottom:8px}
+
+/* Vorgaben */
+.vorgaben{border-left:4px solid var(--blue)}
+.vorgaben-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:8px}
+.vorgaben-grid h3{font-size:.95rem}
+.regeln-liste li{background:var(--blue-soft)}
+.regeln-liste li.leer{background:none;padding:4px 0}
+.vg-box{background:var(--blue-soft);border-left:3px solid var(--blue);border-radius:var(--radius-s);padding:6px 10px;margin-bottom:6px}
+@media (max-width:900px){.vorgaben-grid{grid-template-columns:1fr}}
