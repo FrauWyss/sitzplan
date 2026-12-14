@@ -62,11 +62,11 @@
     k.raum = Object.assign(SP.standardRaum(), k.raum || {});
     k.raum.regeln = Object.assign({ vorne: [], getrennt: [], tisch: {} }, k.raum.regeln || {});
     if (!k.raum.zimmer) {
-      const t = k.raum.tische || [];
-      const cols = Math.max(3, k.raum.spaltenEff || 3);
-      const rows = Math.max(4, t.reduce((m, x) => Math.max(m, (x.row || 0) + 1), 0) + 1);
-      k.raum.zimmer = SP.standardZimmer(cols, rows);
-      if (t.length) SP.platziere(k.raum);
+      k.raum.zimmer = SP.standardZimmer();
+      (k.raum.tische || []).forEach((t) => { t.col = null; t.row = null; });
+      if ((k.raum.tische || []).length) SP.platziere(k.raum);
+    } else if (k.raum.zimmer.v !== SP.ZIMMER_VERSION) {
+      SP.zimmerUmrechnen(k.raum); // altes Raster (1 Feld = 1 Tisch) übernehmen
     }
     localStorage.setItem("sp_lp_klasse", id);
     sel = null; moveSel = null; moveMode = false;
@@ -90,7 +90,7 @@
     const name = prompt("Name der neuen Klasse (z. B. B1a):");
     if (!name) return;
     try {
-      const neu = await DB.klasseSpeichern({ name: name.trim(), code: neuerCode(name), schueler: [], offen: true, raum: Object.assign(SP.standardRaum(), { zimmer: SP.standardZimmer(4, 4) }), plan: null });
+      const neu = await DB.klasseSpeichern({ name: name.trim(), code: neuerCode(name), schueler: [], offen: true, raum: Object.assign(SP.standardRaum(), { zimmer: SP.standardZimmer() }), plan: null });
       await ladeKlassen(neu.id);
       zeigeTab("klasse");
       $("#kListe").focus();
@@ -389,43 +389,54 @@
         h += `<div class="wseg ${seite} w-${typ}${start ? " s" : ""}${ende ? " e" : ""}" data-wand="${seite}:${i}" style="${p}" title="${esc(SP.WAND[typ])}"><span>${esc(label)}</span></div>`;
       });
     });
-    // Boden
+    // Boden: zuerst Tische (über mehrere Felder), dann alle freien Felder
+    const bedeckt = new Set();
+    (r.tische || []).forEach((t) => {
+      if (t.col == null) return;
+      const m = SP.mass(t);
+      SP.felder(t, t.col, t.row).forEach((kk) => bedeckt.add(kk));
+      let sitze = "";
+      for (let i = 0; i < t.plaetze; i++) {
+        const sp = SP.sitzFeld(t, i);
+        const name = plan && plan.sitze && plan.sitze[t.id] ? plan.sitze[t.id][i] : null;
+        const skey = t.id + ":" + i;
+        let cls = "sitz" + (name ? "" : " frei") + (fix.has(skey) ? " fix" : "") + (sel && sel.t === t.id && sel.i === i ? " sel" : "");
+        let marks = "";
+        if (name && ausw && ausw.pro[name]) {
+          const d = ausw.pro[name];
+          if (d.stufe >= 0) cls += " lv" + d.stufe;
+          const ok = d.wuensche.filter((w) => w.ok).length;
+          if (ok) marks += `<i>♥${ok}</i>`;
+          if (d.tabus.some((x) => x.lvl === 2)) marks += "<i>⚠</i>";
+          if (d.vorne === false || d.pflicht === false) marks += "<i>Vorgabe ✗</i>";
+          if (sel && plan.sitze[sel.t]) {
+            const sd = ausw.pro[plan.sitze[sel.t][sel.i]];
+            if (sd && sd.wuensche && sd.wuensche.some((w) => w.name === name)) cls += " hl";
+            if (sd && sd.tabus && !geheim() && sd.tabus.some((x) => x.name === name)) cls += " hl-bad";
+          }
+        }
+        sitze += `<button class="${cls}" style="grid-column:${sp.x + 1};grid-row:${sp.y + 1}" data-t="${t.id}" data-i="${i}">${name ? esc(name) : o.vorschau || o.edit ? "" : "frei"}${marks ? `<span class="marks">${marks}</span>` : ""}</button>`;
+      }
+      const dreh = moveMode && !o.vorschau && !o.edit && t.typ !== "einzel" ? `<button class="dreh" data-dreh="${t.id}" title="Tisch drehen">↻</button>` : "";
+      h += `<div class="tisch ${t.typ} ${t.rot ? "rot" : ""} ${moveSel === t.id ? "selected" : ""}" data-tisch="${t.id}"
+        style="grid-column:${t.col + 2} / span ${m.w};grid-row:${t.row + 2} / span ${m.h}">
+        <div class="sitze" style="grid-template-columns:repeat(${m.w},1fr);grid-template-rows:repeat(${m.h},1fr)">${sitze}</div>${dreh}</div>`;
+    });
     for (let rr = 0; rr < rows; rr++)
       for (let c = 0; c < cols; c++) {
-        const key = c + ":" + rr, b = z.boden[key], t = byPos[key];
-        const p = pos(c + 2, rr + 2);
-        if (b === "pult") { h += `<div class="zelle pult" data-zelle="${key}" style="${p}"><span>Lehrerpult</span></div>`; continue; }
-        if (b === "sperr") { h += `<div class="zelle sperr" data-zelle="${key}" style="${p}"><span>${o.edit ? "kein Sitzplatz" : ""}</span></div>`; continue; }
-        if (!t) { h += `<div class="zelle leer" data-zelle="${key}" style="${p}"></div>`; continue; }
-        const scol = t.typ === "einzel" ? 1 : Math.ceil(t.plaetze / 2);
-        let sitze = "";
-        for (let i = 0; i < t.plaetze; i++) {
-          const name = plan && plan.sitze && plan.sitze[t.id] ? plan.sitze[t.id][i] : null;
-          const skey = t.id + ":" + i;
-          let cls = "sitz" + (name ? "" : " frei") + (fix.has(skey) ? " fix" : "") + (sel && sel.t === t.id && sel.i === i ? " sel" : "");
-          let marks = "";
-          if (name && ausw && ausw.pro[name]) {
-            const d = ausw.pro[name];
-            if (d.stufe >= 0) cls += " lv" + d.stufe;
-            const ok = d.wuensche.filter((w) => w.ok).length;
-            if (ok) marks += `<i>♥${ok}</i>`;
-            if (d.tabus.some((x) => x.lvl === 2)) marks += "<i>⚠</i>";
-            if (d.vorne === false || d.pflicht === false) marks += "<i>Vorgabe ✗</i>";
-            if (sel && plan.sitze[sel.t]) {
-              const sd = ausw.pro[plan.sitze[sel.t][sel.i]];
-              if (sd && sd.wuensche && sd.wuensche.some((w) => w.name === name)) cls += " hl";
-              if (sd && sd.tabus && !geheim() && sd.tabus.some((x) => x.name === name)) cls += " hl-bad";
-            }
-          }
-          sitze += `<button class="${cls}" data-t="${t.id}" data-i="${i}">${name ? esc(name) : o.vorschau || o.edit ? "" : "frei"}${marks ? `<span class="marks">${marks}</span>` : ""}</button>`;
-        }
-        h += `<div class="zelle" data-zelle="${key}" style="${p}"><div class="tisch ${t.typ} ${moveSel === t.id ? "selected" : ""}" data-tisch="${t.id}">
-          <div class="tisch-kopf"><span>${T[t.typ]}</span></div>
-          <div class="sitze" style="grid-template-columns:repeat(${scol},1fr)">${sitze}</div></div></div>`;
+        const key = c + ":" + rr;
+        if (bedeckt.has(key)) continue;
+        const b = z.boden[key], p = pos(c + 2, rr + 2);
+        if (b) {
+          // Beschriftung nur im ersten Feld einer zusammenhängenden Fläche
+          const label = z.boden[(c - 1) + ":" + rr] !== b && z.boden[c + ":" + (rr - 1)] !== b;
+          const txt = b === "pult" ? "Pult" : o.edit ? "gesperrt" : "";
+          h += `<div class="zelle ${b} ${z.boden[(c + 1) + ":" + rr] === b ? "nr" : ""} ${z.boden[c + ":" + (rr + 1)] === b ? "nb" : ""}" data-zelle="${key}" style="${p}">${label ? `<span>${txt}</span>` : ""}</div>`;
+        } else h += `<div class="zelle leer" data-zelle="${key}" style="${p}"></div>`;
       }
 
     el.innerHTML = `<div class="raum ${moveMode && !o.vorschau && !o.edit ? "move-mode" : ""} ${o.edit ? "edit-mode" : ""}"
-      style="grid-template-columns:28px repeat(${cols},minmax(0,1fr)) 28px;grid-template-rows:28px repeat(${rows},minmax(84px,auto)) 28px">${h}</div>`;
+      style="grid-template-columns:26px repeat(${cols},minmax(0,1fr)) 26px;grid-template-rows:26px repeat(${rows},58px) 26px">${h}</div>`;
 
     if (o.vorschau) return;
     if (o.edit) {
@@ -441,6 +452,7 @@
     if (moveMode) {
       $$(".tisch", el).forEach((d) => d.addEventListener("click", (e) => { e.stopPropagation(); klickTisch(d.dataset.tisch); }));
       $$(".zelle.leer", el).forEach((d) => d.addEventListener("click", () => klickSlot(d.dataset.zelle)));
+      $$(".dreh", el).forEach((d) => d.addEventListener("click", (e) => { e.stopPropagation(); drehen(d.dataset.dreh); }));
     }
   }
 
@@ -480,7 +492,6 @@
     const z = k.raum.zimmer;
     if (wz === "leer") delete z.boden[key];
     else {
-      if (wz === "pult") Object.keys(z.boden).forEach((kk) => { if (z.boden[kk] === "pult") delete z.boden[kk]; });
       z.boden[key] = wz;
     }
     zimmerGeaendert();
@@ -524,7 +535,7 @@
     $("#btnVerschieben").textContent = moveMode ? "Fertig verschoben" : "Tische verschieben";
     $("#btnVerschieben").classList.toggle("teal", moveMode);
     $("#planHinweis").textContent = moveMode
-      ? "Verschiebe-Modus: Tippe auf einen Tisch und dann auf einen anderen Tisch (tauschen) oder auf ein leeres Feld (verschieben)."
+      ? "Verschiebe-Modus: Tippe auf einen Tisch und dann auf ein freies Feld (dort kommt die linke obere Ecke hin) oder auf einen gleich grossen Tisch (tauschen). Mit ↻ drehst du einen Tisch."
       : "Tipp: Tippe auf zwei Plätze, um sie zu tauschen. Fixierte Plätze (📌) bleiben beim nächsten Ausknobeln, wo sie sind.";
     renderStats(ausw);
     renderDetail(ausw);
@@ -639,18 +650,41 @@
   function klickTisch(id) {
     if (!moveSel) { moveSel = id; renderPlan(); return; }
     if (moveSel === id) { moveSel = null; renderPlan(); return; }
-    const a = k.raum.tische.find((t) => t.id === moveSel), b = k.raum.tische.find((t) => t.id === id);
-    [a.col, b.col] = [b.col, a.col]; [a.row, b.row] = [b.row, a.row];
-    moveSel = null; speichereStill(); renderPlan();
+    // zwei Tische tauschen (wenn beide am Platz des anderen Platz haben)
+    const T_ = k.raum.tische, z = k.raum.zimmer;
+    const a = T_.find((t) => t.id === moveSel), b = T_.find((t) => t.id === id);
+    const pa = [a.col, a.row], pb = [b.col, b.row];
+    a.col = null; b.col = null;
+    const okA = SP.passt(z, T_, a, pb[0], pb[1], false);
+    if (okA) { a.col = pb[0]; a.row = pb[1]; }
+    const okB = okA && SP.passt(z, T_, b, pa[0], pa[1], false);
+    if (okA && okB) { b.col = pa[0]; b.row = pa[1]; moveSel = null; speichereStill(); }
+    else { a.col = pa[0]; a.row = pa[1]; b.col = pb[0]; b.row = pb[1]; toast("Die Tische sind verschieden gross und passen so nicht. Verschiebe sie auf freie Felder."); }
+    renderPlan();
   }
   function klickSlot(pos) {
     if (!moveSel) return;
     const [c, r] = pos.split(":").map(Number);
-    if (k.raum.zimmer.boden[pos]) return;
-    const a = k.raum.tische.find((t) => t.id === moveSel);
-    a.col = c; a.row = r;
+    const t = k.raum.tische.find((t) => t.id === moveSel);
+    if (!SP.passt(k.raum.zimmer, k.raum.tische, t, c, r, false)) return toast("Hier hat der Tisch keinen Platz");
+    t.col = c; t.row = r;
     moveSel = null; speichereStill(); renderPlan();
   }
+  function drehen(id) {
+    const t = k.raum.tische.find((t) => t.id === id), z = k.raum.zimmer;
+    t.rot = t.rot ? 0 : 1;
+    if (!SP.passt(z, k.raum.tische, t, t.col, t.row, false)) {
+      // versuchen, den Tisch beim Drehen etwas zu verschieben
+      const m = SP.mass(t);
+      const alt = [[0, 0], [-1, 0], [0, -1], [-1, -1], [1, 0], [0, 1]].map(([dx, dy]) => [t.col + dx, t.row + dy])
+        .concat([[t.col - m.w + 1, t.row], [t.col, t.row - m.h + 1]]);
+      const p = alt.find(([c, r]) => SP.passt(z, k.raum.tische, t, c, r, false));
+      if (!p) { t.rot = t.rot ? 0 : 1; toast("Kein Platz zum Drehen. Zuerst den Tisch etwas verschieben."); return; }
+      t.col = p[0]; t.row = p[1];
+    }
+    speichereStill(); renderPlan();
+  }
+
   $("#btnKnobeln").addEventListener("click", () => {
     if (!k.raum.tische.length) return zeigeTab("tische");
     const ctx = kontext();
@@ -706,7 +740,7 @@
     });
     try {
       const nr = klassen.filter((x) => /^Beispiel/.test(x.name)).length + 1;
-      const neu = await DB.klasseSpeichern({ name: "Beispiel " + nr, code: neuerCode("BSP" + nr), schueler: namen, offen: true, raum: Object.assign(SP.standardRaum(), { zimmer: SP.standardZimmer(4, 4) }), plan: null });
+      const neu = await DB.klasseSpeichern({ name: "Beispiel " + nr, code: neuerCode("BSP" + nr), schueler: namen, offen: true, raum: Object.assign(SP.standardRaum(), { zimmer: SP.standardZimmer() }), plan: null });
       await DB.beispielWuensche(neu.id, liste);
       await ladeKlassen(neu.id);
       zeigeTab("wuensche");
