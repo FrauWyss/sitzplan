@@ -485,7 +485,7 @@
         });
       }
     });
-    // Farbe: grün = alles erfüllt, gelb = teilweise, rot = nichts erfüllt
+    // Farbe: grün = Tischform oder Wunschperson erfüllt, gelb = teilweise, rot = nichts erfüllt
     const getrenntPers = new Set(getrennt.flat().map((i) => ctx.namen[i]));
     studs.forEach((st) => {
       const d = pro[st.name];
@@ -502,7 +502,14 @@
       if (d.vorne !== null) k.push(d.vorne);
       if (getrenntPers.has(st.name)) k.push(!(d.getrenntVerletzt || []).length);
       const ok = k.filter(Boolean).length;
-      d.stufe = !k.length ? -1 : ok === k.length ? 3 : ok === 0 ? 0 : 2;
+      // Grün, sobald die Wunsch-Tischform ODER eine Wunschperson erfüllt ist
+      // (ausser «lieber nicht» oder eine Vorgabe ist verletzt: dann höchstens gelb)
+      const hauptwunsch = d.tisch === "erste" || d.wOk > 0;
+      const verletzt = d.tabus.some((t) => t.lvl === 2) || d.pflicht === false || d.vorne === false || (d.getrenntVerletzt || []).length > 0;
+      if (!k.length) d.stufe = -1;
+      else if ((hauptwunsch || ok === k.length) && !verletzt) d.stufe = 3;
+      else if (ok === 0) d.stufe = 0;
+      else d.stufe = 2;
     });
     stats.score = score(ctx, Array.from(seatOf).map((v) => (v < 0 ? 0 : v)));
     return { pro, stats };
