@@ -5,10 +5,9 @@
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => [...document.querySelectorAll(s)];
   const C = window.SP_CONFIG || {};
-  const LP = C.LP_NAME || "deine Lehrperson";
   let code = "", klasse = null;
-
-  $$(".lp-name").forEach((el) => (el.textContent = LP));
+  const setzeLp = (n) => $$(".lp-name").forEach((el) => (el.textContent = n || "deine Lehrperson"));
+  setzeLp("deine Lehrperson");
 
   if (DB.konfigFehler) zeigeBanner(DB.konfigFehler, true);
   else if (!DB.online) zeigeBanner("🧪 <b>Demo-Modus:</b> Antworten werden nur in diesem Browser gespeichert. Für den Einsatz in der Klasse Supabase einrichten (siehe Anleitung).");
@@ -34,6 +33,7 @@
       if (!k) throw new Error("Diesen Klassencode gibt es nicht. Nochmals genau abschreiben.");
       if (!k.offen) throw new Error("Die Umfrage für diese Klasse ist geschlossen.");
       code = c; klasse = k;
+      setzeLp(k.lp_name);
       starteFormular();
     } catch (e) {
       $("#codeFehler").textContent = e.message;

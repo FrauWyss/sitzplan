@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261214c">
+<link rel="stylesheet" href="css/style.css?v=20261214d">
 </head>
 <body>
 <header class="topbar">
@@ -128,6 +128,15 @@
 
     <h3>Später etwas ändern</h3>
     <p>Im Repo in den richtigen Ordner klicken (z. B. <code>js</code>), <b>Add file &gt; Upload files</b>, die neue Datei hineinziehen, <b>Commit changes</b>. Die alte Datei wird ersetzt. Danach die Seite mit <b>Cmd+Shift+R</b> neu laden.</p>
+
+    <h3>D) Weitere Lehrpersonen</h3>
+    <ol class="schritte">
+      <li>In Supabase einmalig die Datei <code>supabase-update-lehrpersonen.sql</code> im SQL Editor ausführen (bei einer Neuinstallation ist das schon in <code>supabase.sql</code> enthalten).</li>
+      <li><b>Authentication &gt; Sign In / Providers</b>: «Allow new users to sign up» <b>einschalten</b> und «Confirm email» <b>ausschalten</b>. Ohne Registrierungscode kann trotzdem niemand Klassen anlegen.</li>
+      <li>Den <b>Registrierungscode</b> findest und änderst du im <b>Table Editor</b> in der Tabelle <code>sp_einstellungen</code>.</li>
+      <li>Kolleg:innen öffnen <code>lehrperson.html</code>, wählen <b>«Konto erstellen»</b> und geben Name, E-Mail, Passwort und den Registrierungscode ein. Jede Lehrperson sieht nur ihre eigenen Klassen.</li>
+      <li>Passwort vergessen? In Supabase unter <b>Authentication &gt; Users</b> die Person suchen, «…» und ein neues Passwort setzen. Angemeldet kann man das Passwort oben mit «Passwort ändern» selbst ändern.</li>
+    </ol>
 
     <h3>Datenschutz</h3>
     <ul>

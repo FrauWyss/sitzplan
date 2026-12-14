@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261214c">
+<link rel="stylesheet" href="css/style.css?v=20261214d">
 </head>
 <body>
 <header class="topbar">
@@ -19,6 +19,8 @@
   </a>
   <nav>
     <a href="anleitung.html#lehrperson">Anleitung</a>
+    <span id="lpUser" class="lp-user" hidden></span>
+    <button id="btnPw" hidden>Passwort ändern</button>
     <button id="btnLogout" hidden>Abmelden</button>
   </nav>
 </header>
@@ -27,16 +29,54 @@
   <div id="banner" class="banner" hidden></div>
 
   <!-- Login -->
-  <section id="login" class="card" style="max-width:460px;margin:40px auto" hidden>
-    <h1>Anmelden</h1>
-    <p class="muted">Bereich für Lehrpersonen.</p>
+  <section id="login" class="card" style="max-width:480px;margin:40px auto" hidden>
+    <div class="login-tabs">
+      <button type="button" data-lt="anmelden" class="aktiv">Anmelden</button>
+      <button type="button" data-lt="registrieren">Konto erstellen</button>
+    </div>
     <form id="loginForm">
+      <p class="muted small">Bereich für Lehrpersonen.</p>
       <label for="email">E-Mail</label><input id="email" type="email" autocomplete="username" required>
       <label for="pw">Passwort</label><input id="pw" type="password" autocomplete="current-password" required>
       <div class="btnrow"><button class="btn primary" type="submit">Anmelden</button></div>
       <p id="loginFehler" class="error-text"></p>
+      <p class="small muted">Passwort vergessen? Melde dich bei der Person, die den Sitzplan für eure Schule verwaltet.</p>
+    </form>
+    <form id="regForm" hidden>
+      <p class="muted small">Für ein eigenes Konto brauchst du den Registrierungscode deiner Schule.</p>
+      <label for="rName">So nennen dich die Schüler:innen</label><input id="rName" type="text" placeholder="z. B. Frau Muster" required>
+      <label for="rEmail">E-Mail</label><input id="rEmail" type="email" autocomplete="username" required>
+      <label for="rPw">Passwort (mindestens 6 Zeichen)</label><input id="rPw" type="password" autocomplete="new-password" minlength="6" required>
+      <label for="rCode">Registrierungscode</label><input id="rCode" type="text" class="code-input" style="font-size:1.1rem!important" autocomplete="off" required>
+      <div class="btnrow"><button class="btn primary" type="submit">Konto erstellen</button></div>
+      <p id="regFehler" class="error-text"></p>
     </form>
   </section>
+
+  <!-- Konto freischalten (falls Code noch fehlt) -->
+  <section id="freischalten" class="card" style="max-width:480px;margin:40px auto" hidden>
+    <h1>Konto freischalten</h1>
+    <p class="muted">Dein Konto ist erstellt. Gib jetzt noch den Registrierungscode deiner Schule ein.</p>
+    <form id="freiForm">
+      <label for="fName">So nennen dich die Schüler:innen</label><input id="fName" type="text" placeholder="z. B. Frau Muster">
+      <label for="fCode">Registrierungscode</label><input id="fCode" type="text" class="code-input" style="font-size:1.1rem!important" autocomplete="off" required>
+      <div class="btnrow"><button class="btn primary" type="submit">Freischalten</button></div>
+      <p id="freiFehler" class="error-text"></p>
+    </form>
+  </section>
+
+  <!-- Passwort ändern -->
+  <div class="overlay" id="pwOverlay" hidden>
+    <div class="card" style="max-width:420px;width:100%;text-align:left">
+      <h2>Passwort ändern</h2>
+      <form id="pwForm">
+        <label for="pwNeu">Neues Passwort (mindestens 6 Zeichen)</label><input id="pwNeu" type="password" autocomplete="new-password" minlength="6" required>
+        <label for="pwNeu2">Nochmals</label><input id="pwNeu2" type="password" autocomplete="new-password" minlength="6" required>
+        <div class="btnrow"><button class="btn primary" type="submit">Speichern</button><button class="btn ghost" type="button" id="pwAbbr">Abbrechen</button></div>
+        <p id="pwFehler" class="error-text"></p>
+      </form>
+    </div>
+  </div>
 
   <!-- App -->
   <section id="app" hidden>
@@ -69,6 +109,8 @@
         <div class="grid2">
           <div class="card">
             <h2>Klasse</h2>
+            <label for="lpName">So nennen dich die Schüler:innen <span class="muted small">(gilt für alle deine Klassen)</span></label>
+            <input id="lpName" type="text" placeholder="z. B. Frau Wyss">
             <label for="kName">Name der Klasse</label>
             <input id="kName" type="text" placeholder="z. B. B1a">
             <label for="kCode">Klassencode für die Schüler:innen</label>
@@ -251,13 +293,13 @@
 </div>
 <div class="toast" id="toast"></div>
 
-<script src="js/config.js?v=20261214c"></script>
+<script src="js/config.js?v=20261214d"></script>
 <script>
   if (window.SP_CONFIG && SP_CONFIG.SUPABASE_URL) document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>');
 </script>
-<script src="js/vendor/qrcode.js?v=20261214c"></script>
-<script src="js/db.js?v=20261214c"></script>
-<script src="js/sitzplan.js?v=20261214c"></script>
-<script src="js/lehrperson.js?v=20261214c"></script>
+<script src="js/vendor/qrcode.js?v=20261214d"></script>
+<script src="js/db.js?v=20261214d"></script>
+<script src="js/sitzplan.js?v=20261214d"></script>
+<script src="js/lehrperson.js?v=20261214d"></script>
 </body>
 </html>

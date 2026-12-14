@@ -38,7 +38,8 @@
         return data;
       }
       const k = load().klassen.find((k) => norm(k.code) === norm(code));
-      return k ? { name: k.name, schueler: k.schueler, offen: k.offen } : null;
+      let lp = null; try { lp = localStorage.getItem("sitzplan_demo_lpname"); } catch (e) {}
+      return k ? { name: k.name, schueler: k.schueler, offen: k.offen, lp_name: lp } : null;
     },
 
     async wunschSenden(code, name, daten) {
@@ -69,6 +70,40 @@
       if (error) throw new Error(/Invalid login/i.test(error.message) ? "E-Mail oder Passwort stimmt nicht." : error.message);
     },
     async logout() { if (online) await sb.auth.signOut(); },
+
+    // Neues Konto (für weitere Lehrpersonen)
+    async registrieren(email, passwort, code, name) {
+      const { data, error } = await sb.auth.signUp({ email, password: passwort, options: { data: { registrierungscode: code, anzeige_name: name } } });
+      if (error) {
+        if (/already registered|already been registered/i.test(error.message)) throw new Error("Für diese E-Mail gibt es schon ein Konto. Bitte anmelden.");
+        if (/Password should be/i.test(error.message)) throw new Error("Das Passwort muss mindestens 6 Zeichen lang sein.");
+        if (/Signups not allowed/i.test(error.message)) throw new Error("Neue Konten sind in Supabase noch ausgeschaltet (Allow new users to sign up).");
+        throw new Error(error.message);
+      }
+      if (!data.session) return { bestaetigen: true }; // E-Mail-Bestätigung ist eingeschaltet
+      await DB.freischalten(code, name);
+      return { ok: true };
+    },
+    async freischalten(code, name) {
+      const { error } = await sb.rpc("sp_freischalten", { p_code: code, p_name: name || "" });
+      if (error) throw new Error(/Registrierungscode/.test(error.message) ? "Der Registrierungscode stimmt nicht." : error.message);
+    },
+    async status() {
+      if (!online) { let n = ""; try { n = localStorage.getItem("sitzplan_demo_lpname") || ""; } catch (e) {} return { freigeschaltet: true, name: n }; }
+      const { data, error } = await sb.rpc("sp_status");
+      if (error) throw fehler(error);
+      return data;
+    },
+    async profilSetzen(name) {
+      if (!online) { try { localStorage.setItem("sitzplan_demo_lpname", name); } catch (e) {} return; }
+      const { data: u } = await sb.auth.getUser();
+      const { error } = await sb.from("sp_lehrpersonen").update({ anzeige_name: name }).eq("user_id", u.user.id);
+      if (error) throw fehler(error);
+    },
+    async passwortAendern(pw) {
+      const { error } = await sb.auth.updateUser({ password: pw });
+      if (error) throw new Error(/Password should be/i.test(error.message) ? "Das Passwort muss mindestens 6 Zeichen lang sein." : error.message);
+    },
 
     async klassen() {
       if (online) {

@@ -16,10 +16,68 @@
     else if (!DB.online) banner("🧪 <b>Demo-Modus:</b> Alles wird nur in diesem Browser gespeichert und die Schüler:innen können noch nicht von ihren Geräten aus antworten. Zum Ausprobieren perfekt. Für den echten Einsatz: <a href='anleitung.html#einrichten'>Supabase einrichten</a>.");
     const s = await DB.session();
     if (!s) { $("#login").hidden = false; return; }
+    $("#login").hidden = true;
+    // Ist das Konto freigeschaltet?
+    let st;
+    try { st = await DB.status(); } catch (e) { banner("Status konnte nicht geladen werden: " + esc(e.message) + ". Ist das Datenbank-Update ausgeführt?", true); st = { freigeschaltet: true, name: "" }; }
+    if (!st.freigeschaltet) {
+      const meta = (s.user && s.user.user_metadata) || {};
+      if (meta.registrierungscode) {
+        try { await DB.freischalten(meta.registrierungscode, meta.anzeige_name); st = await DB.status(); } catch (e) {}
+      }
+      if (!st.freigeschaltet) {
+        $("#fName").value = meta.anzeige_name || "";
+        $("#freischalten").hidden = false;
+        $("#btnLogout").hidden = false;
+        return;
+      }
+    }
+    meinName = st.name || "";
+    $("#freischalten").hidden = true;
     $("#btnLogout").hidden = !DB.online;
+    $("#btnPw").hidden = !DB.online;
+    if (DB.online && s.user) { $("#lpUser").textContent = s.user.email; $("#lpUser").hidden = false; }
     $("#app").hidden = false;
     await ladeKlassen(localStorage.getItem("sp_lp_klasse"));
   }
+  let meinName = "";
+
+  // Anmelden / Konto erstellen umschalten
+  $$("[data-lt]").forEach((b) => b.addEventListener("click", () => {
+    $$("[data-lt]").forEach((x) => x.classList.toggle("aktiv", x === b));
+    $("#loginForm").hidden = b.dataset.lt !== "anmelden";
+    $("#regForm").hidden = b.dataset.lt !== "registrieren";
+  }));
+  $("#regForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("#regFehler").textContent = "";
+    const name = $("#rName").value.trim(), email = $("#rEmail").value.trim(), pw = $("#rPw").value, code = $("#rCode").value.trim();
+    if (!name || !email || pw.length < 6 || !code) return ($("#regFehler").textContent = "Bitte alle Felder ausfüllen (Passwort mindestens 6 Zeichen).");
+    try {
+      const r = await DB.registrieren(email, pw, code, name);
+      if (r.bestaetigen) {
+        $("#regForm").innerHTML = `<h2>Fast geschafft</h2><p>Wir haben dir eine E-Mail an <b>${esc(email)}</b> geschickt. Klicke auf den Link darin und melde dich danach hier an.</p>`;
+        return;
+      }
+      location.reload();
+    } catch (err) { $("#regFehler").textContent = err.message; }
+  });
+  $("#freiForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("#freiFehler").textContent = "";
+    try { await DB.freischalten($("#fCode").value.trim(), $("#fName").value.trim()); location.reload(); }
+    catch (err) { $("#freiFehler").textContent = err.message; }
+  });
+  // Passwort ändern
+  $("#btnPw").addEventListener("click", () => { $("#pwFehler").textContent = ""; $("#pwForm").reset(); $("#pwOverlay").hidden = false; });
+  $("#pwAbbr").addEventListener("click", () => ($("#pwOverlay").hidden = true));
+  $("#pwForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const a = $("#pwNeu").value, b = $("#pwNeu2").value;
+    if (a !== b) return ($("#pwFehler").textContent = "Die beiden Passwörter sind nicht gleich.");
+    try { await DB.passwortAendern(a); $("#pwOverlay").hidden = true; toast("Passwort geändert"); }
+    catch (err) { $("#pwFehler").textContent = err.message; }
+  });
 
   $("#loginForm").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -141,6 +199,7 @@
 
   /* ---------------- TAB 1: Klasse ---------------- */
   function renderKlasse() {
+    $("#lpName").value = meinName;
     $("#kName").value = k.name;
     $("#kCode").value = k.code;
     $("#kListe").value = k.schueler.join("\n");
@@ -172,6 +231,8 @@
       if (k.plan) k.plan = null;
     }
     try {
+      const nn = $("#lpName").value.trim();
+      if (nn !== meinName) { await DB.profilSetzen(nn); meinName = nn; }
       const gespeichert = await DB.klasseSpeichern(k);
       k.id = gespeichert.id;
       await ladeKlassen(k.id);
